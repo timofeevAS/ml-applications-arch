@@ -2,7 +2,7 @@ import time
 from datetime import datetime
 
 from deduplicator import InMemoryDeduplicator
-from publisher.stdout import StdoutPublisher
+from publisher.kafka import KafkaPublisher
 from runner import IngestionRunner
 from settings import settings
 from sources.digitraffic import DigitrafficHistoryReplaySource
@@ -13,7 +13,7 @@ def main() -> None:
     runner = IngestionRunner(
         source=DigitrafficHistoryReplaySource(replay_start=datetime.now(), csv_paths=settings.digitraffic_sources),
         transformer=DigitrafficTransformer(),
-        publisher=StdoutPublisher(),
+        publisher=KafkaPublisher(),
         deduplicator=InMemoryDeduplicator(),
     )
 
@@ -25,6 +25,8 @@ def main() -> None:
 
         try:
             runner.run_once()
+            
+            print(f"[Runner] done...")
         except Exception as e:
             print(f"[Runner] error: {e}")
 
