@@ -129,3 +129,81 @@ class MeasurementsRepo:
                 sensor_id,
                 measurement.measured_at.isoformat(),
             )
+
+    def get_measurements_for_recovery(
+        self,
+        sensor_external_id: str,
+        start_time,
+        end_time,
+    ) -> list[dict]:
+        sensor = MeasurementMessage(
+            sensor_id=sensor_external_id,
+            timestamp=start_time,
+            value=None,
+            value_metadata={},
+        ).sensor
+
+        with self.conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT m.measured_at, m.value, m.is_recovered, m.metadata
+                FROM measurements m
+                JOIN sensors s ON s.id = m.sensor_id
+                WHERE s.source = %s
+                AND s.name = %s
+                AND m.measured_at BETWEEN %s AND %s
+                ORDER BY m.measured_at;
+                """,
+                (sensor.source, sensor.name, start_time, end_time),
+            )
+
+            return [
+                {
+                    "timestamp": row[0].isoformat(),
+                    "value": row[1],
+                    "is_recovered": row[2],
+                    "metadata": row[3],
+                }
+                for row in cur.fetchall()
+            ]
+        
+    def save_recovered_points(
+        self,
+        sensor_external_id: str,
+        points: list[dict],
+    ) -> None:
+        if not points:
+            return
+
+        sensor = MeasurementMessage(
+            sensor_id=sensor_external_id,
+            timestamp=points[0]["timestamp"],
+            value=None,
+            value_metadata={},
+        ).sensor
+
+        with self.conn.transaction():
+            sensor_id = self.get_or_create_sensor(sensor)
+
+            with self.conn.cursor() as cur:
+                for point in points:
+                    cur.execute(
+                        """
+                        INSERT INTO measurements (
+                            measured_at,
+                            value,
+                            is_recovered,
+                            metadata,
+                            created_at,
+                            sensor_id
+                        )
+                        VALUES (%s, %s, true, %s, now(), %s)
+                        ON CONFLICT DO NOTHING;
+                        """,
+                        (
+                         point["timestamp"],
+                         point["value"],
+                         Jsonb(point.get("metadata", {})),
+                         sensor_id,
+                        ),
+                    )

@@ -16,6 +16,15 @@ class Settings(BaseSettings):
         alias="DB_DSN",
     )
 
+    recovery_kafka_topic: str = Field(
+        default="recovery-jobs",
+        alias="RECOVERY_KAFKA_TOPIC",
+    )
+    recovery_kafka_group_id: str = Field(
+        default="recovery-workers",
+        alias="RECOVERY_KAFKA_GROUP_ID",
+    )
+
     model_config = SettingsConfigDict(
         env_file=".env",
         env_file_encoding="utf-8",

@@ -1,0 +1,97 @@
+from __future__ import annotations
+
+import logging
+
+import psycopg
+from pydantic import ValidationError
+
+from consumer import build_recovery_consumer, handle_recovery_job
+from ml_client import MLInferenceClient
+from repo import MeasurementsRepo
+from settings import settings
+from worker import RecoveryWorker
+
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+)
+logger = logging.getLogger(__name__)
+
+
+def main() -> None:
+    logger.info("Starting recovery worker application")
+
+    consumer = build_recovery_consumer()
+    logger.info(
+        "Started Kafka recovery consumer topic=%s group_id=%s bootstrap_servers=%s",
+        settings.recovery_kafka_topic,
+        settings.recovery_kafka_group_id,
+        settings.kafka_bootstrap_servers,
+    )
+
+    try:
+        logger.info("Connecting to TimescaleDB")
+
+        with psycopg.connect(settings.db_dsn) as conn:
+            logger.info("Connected to TimescaleDB")
+
+            repo = MeasurementsRepo(conn)
+            ml_client = MLInferenceClient()
+            worker = RecoveryWorker(repo=repo, ml_client=ml_client)
+
+            for message in consumer:
+                logger.info(
+                    "Received recovery job message topic=%s partition=%s offset=%s key=%s payload_size=%s",
+                    message.topic,
+                    message.partition,
+                    message.offset,
+                    message.key,
+                    len(message.value),
+                )
+
+                try:
+                    handle_recovery_job(worker, message.value)
+
+                except (ValueError, ValidationError) as exc:
+                    logger.warning(
+                        "Skipping invalid recovery job message topic=%s partition=%s offset=%s error=%s",
+                        message.topic,
+                        message.partition,
+                        message.offset,
+                        exc,
+                    )
+                    consumer.commit()
+                    logger.info(
+                        "Committed skipped recovery job message topic=%s partition=%s offset=%s",
+                        message.topic,
+                        message.partition,
+                        message.offset,
+                    )
+                    continue
+
+                except Exception:
+                    logger.exception(
+                        "Failed to process recovery job message topic=%s partition=%s offset=%s. Offset is not committed.",
+                        message.topic,
+                        message.partition,
+                        message.offset,
+                    )
+                    continue
+
+                consumer.commit()
+                logger.info(
+                    "Committed recovery job message topic=%s partition=%s offset=%s",
+                    message.topic,
+                    message.partition,
+                    message.offset,
+                )
+
+    finally:
+        logger.info("Closing Kafka recovery consumer")
+        consumer.close()
+        logger.info("Kafka recovery consumer closed")
+
+
+if __name__ == "__main__":
+    main()

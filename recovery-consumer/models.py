@@ -69,6 +69,23 @@ class MeasurementMessage(BaseModel):
 
         data = json.loads(raw)
         return cls.model_validate(data)
+    
+class RecoveryJobMessage(BaseModel):
+    job_id: str
+    sensor_id: str
+    start_time: datetime
+    end_time: datetime
+    model_name: str = "gap_aware_regressor"
+    model_version: str = "latest"
+
+    model_config = ConfigDict(frozen=True)
+
+    @classmethod
+    def from_json(cls, raw: bytes | str) -> "RecoveryJobMessage":
+        if isinstance(raw, bytes):
+            raw = raw.decode("utf-8")
+        data = json.loads(raw)
+        return cls.model_validate(data)
 
 
 def parse_sensor_external_id(value: str) -> tuple[str, str]:
