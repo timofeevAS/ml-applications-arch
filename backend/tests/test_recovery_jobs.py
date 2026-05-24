@@ -8,6 +8,7 @@ client = TestClient(app)
 class FakeCursor:
     def __init__(self):
         self.query = ""
+        self.params = None
 
     def __enter__(self):
         return self
@@ -32,6 +33,17 @@ class FakeCursor:
                 "input_file": "../storage/recovery_jobs/input/test.csv",
                 "result_file": None,
                 "sensor_id": 2,
+            }
+        if "JOIN batch_job_status" in self.query:
+            if self.params == [999999]:
+                return None
+
+            return {
+                "job_id": 1,
+                "sensor_id": 2,
+                "status": "created",
+                "input_file": "../storage/recovery_jobs/input/test.csv",
+                "result_file": None,
             }
 
         return None
@@ -77,3 +89,39 @@ def test_create_recovery_job():
 
     finally:
         app.dependency_overrides.clear()
+
+def test_get_recovery_job():
+    app.dependency_overrides[get_connection] = override_get_connection
+
+    try:
+        response = client.get("/api/recovery-jobs/1")
+
+        assert response.status_code == 200
+
+        data = response.json()
+
+        assert data == {
+            "job_id": 1,
+            "sensor_id": 2,
+            "status": "created",
+            "input_file": "../storage/recovery_jobs/input/test.csv",
+            "result_file": None,
+        }
+
+    finally:
+        app.dependency_overrides.clear()
+
+def test_get_recovery_job_not_found():
+    app.dependency_overrides[get_connection] = override_get_connection
+
+    try:
+        response = client.get("/api/recovery-jobs/999999")
+
+        assert response.status_code == 404
+        assert response.json() == {
+            "detail": "Recovery job with id=999999 was not found."
+        }
+
+    finally:
+        app.dependency_overrides.clear()
+

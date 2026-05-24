@@ -108,3 +108,34 @@ def create_recovery_job(
         input_file=created_job["input_file"],
         result_file=created_job["result_file"],
     )
+
+@router.get("/recovery-jobs/{job_id}", response_model=RecoveryJobResponse)
+def get_recovery_job(
+    job_id: int,
+    connection: Connection = Depends(get_connection),
+) -> RecoveryJobResponse:
+    with connection.cursor() as cursor:
+        cursor.execute(
+            """
+            SELECT
+                batch_jobs.id AS job_id,
+                batch_jobs.sensor_id,
+                batch_job_status.status,
+                batch_jobs.input_file,
+                batch_jobs.result_file
+            FROM batch_jobs
+            JOIN batch_job_status
+                ON batch_jobs.status_id = batch_job_status.id
+            WHERE batch_jobs.id = %s;
+            """,
+            [job_id],
+        )
+        job = cursor.fetchone()
+
+    if job is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Recovery job with id={job_id} was not found.",
+        )
+
+    return RecoveryJobResponse(**job)
