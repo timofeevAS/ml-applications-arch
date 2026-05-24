@@ -6,6 +6,8 @@ client = TestClient(app)
 
 
 class FakeCursor:
+    result_file_path = "../storage/recovery_jobs/output/test_result.csv"
+    result_status = "done"
     def __init__(self):
         self.query = ""
         self.params = None
@@ -33,6 +35,14 @@ class FakeCursor:
                 "input_file": "../storage/recovery_jobs/input/test.csv",
                 "result_file": None,
                 "sensor_id": 2,
+            }
+        if "batch_jobs.result_file" in self.query and "batch_jobs.input_file" not in self.query:
+            if self.params == [999999]:
+                return None
+
+            return {
+                "status": self.result_status,
+                "result_file": self.result_file_path,
             }
         if "JOIN batch_job_status" in self.query:
             if self.params == [999999]:
@@ -125,3 +135,45 @@ def test_get_recovery_job_not_found():
     finally:
         app.dependency_overrides.clear()
 
+def test_download_recovery_job_result(tmp_path):
+    result_content = (
+        "measured_time,vehicle_count_last_hour,is_recovered\n"
+        "2022-01-01T00:00:00Z,10,false\n"
+        "2022-01-01T00:01:00Z,12,true"
+    )
+    result_file = tmp_path / "result_job_1.csv"
+    result_file.write_text(result_content, encoding="utf-8", newline="\n")
+
+    FakeCursor.result_file_path = str(result_file)
+    FakeCursor.result_status = "done"
+
+    app.dependency_overrides[get_connection] = override_get_connection
+
+    try:
+        response = client.get("/api/recovery-jobs/1/result")
+
+        assert response.status_code == 200
+        assert response.headers["content-type"].startswith("text/csv")
+        assert response.text.replace("\r\n", "\n") == result_content
+
+    finally:
+        app.dependency_overrides.clear()
+        FakeCursor.result_file_path = "../storage/recovery_jobs/output/test_result.csv"
+        FakeCursor.result_status = "done"
+
+def test_download_recovery_job_result_not_ready():
+    FakeCursor.result_status = "created"
+
+    app.dependency_overrides[get_connection] = override_get_connection
+
+    try:
+        response = client.get("/api/recovery-jobs/1/result")
+
+        assert response.status_code == 409
+        assert response.json() == {
+            "detail": "Recovery job result is not ready yet."
+        }
+
+    finally:
+        app.dependency_overrides.clear()
+        FakeCursor.result_status = "done"
