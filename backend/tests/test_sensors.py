@@ -1,8 +1,6 @@
-from fastapi.testclient import TestClient
-
 from app.database import get_connection
 from app.main import app
-
+from fastapi.testclient import TestClient
 
 client = TestClient(app)
 
