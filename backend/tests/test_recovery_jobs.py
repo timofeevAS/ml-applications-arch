@@ -57,6 +57,26 @@ class FakeCursor:
             }
 
         return None
+    def fetchall(self):
+        if "FROM batch_jobs" in self.query and "JOIN batch_job_status" in self.query:
+            return [
+                {
+                    "job_id": 1,
+                    "sensor_id": 2,
+                    "status": "done",
+                    "input_file": "../storage/recovery_jobs/input/test.csv",
+                    "result_file": "../storage/recovery_jobs/output/test_result.csv",
+                },
+                {
+                    "job_id": 2,
+                    "sensor_id": 2,
+                    "status": "created",
+                    "input_file": "../storage/recovery_jobs/input/test_2.csv",
+                    "result_file": None,
+                },
+            ]
+
+        return []
 
 
 class FakeConnection:
@@ -177,3 +197,33 @@ def test_download_recovery_job_result_not_ready():
     finally:
         app.dependency_overrides.clear()
         FakeCursor.result_status = "done"
+
+def test_get_recovery_jobs():
+    app.dependency_overrides[get_connection] = override_get_connection
+
+    try:
+        response = client.get("/api/recovery-jobs")
+
+        assert response.status_code == 200
+
+        data = response.json()
+
+        assert data == [
+            {
+                "job_id": 1,
+                "sensor_id": 2,
+                "status": "done",
+                "input_file": "../storage/recovery_jobs/input/test.csv",
+                "result_file": "../storage/recovery_jobs/output/test_result.csv",
+            },
+            {
+                "job_id": 2,
+                "sensor_id": 2,
+                "status": "created",
+                "input_file": "../storage/recovery_jobs/input/test_2.csv",
+                "result_file": None,
+            },
+        ]
+
+    finally:
+        app.dependency_overrides.clear()

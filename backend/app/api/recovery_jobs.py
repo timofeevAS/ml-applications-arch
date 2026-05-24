@@ -3,7 +3,7 @@ import shutil
 from pathlib import Path
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
 from fastapi.responses import FileResponse
 from psycopg import Connection
 
@@ -109,6 +109,45 @@ def create_recovery_job(
         input_file=created_job["input_file"],
         result_file=created_job["result_file"],
     )
+
+
+@router.get("/recovery-jobs", response_model=list[RecoveryJobResponse])
+def get_recovery_jobs(
+    sensor_id: int | None = Query(default=None),
+    job_status: str | None = Query(default=None, alias="status"),
+    limit: int = Query(default=100, ge=1, le=1000),
+    connection: Connection = Depends(get_connection),
+) -> list[RecoveryJobResponse]:
+    query = """
+        SELECT
+            batch_jobs.id AS job_id,
+            batch_jobs.sensor_id,
+            batch_job_status.status,
+            batch_jobs.input_file,
+            batch_jobs.result_file
+        FROM batch_jobs
+        JOIN batch_job_status
+            ON batch_jobs.status_id = batch_job_status.id
+        WHERE TRUE
+    """
+    params: list[object] = []
+
+    if sensor_id is not None:
+        query += " AND batch_jobs.sensor_id = %s"
+        params.append(sensor_id)
+
+    if job_status is not None:
+        query += " AND batch_job_status.status = %s"
+        params.append(job_status)
+
+    query += " ORDER BY batch_jobs.created_at DESC LIMIT %s"
+    params.append(limit)
+
+    with connection.cursor() as cursor:
+        cursor.execute(query, params)
+        jobs = cursor.fetchall()
+
+    return [RecoveryJobResponse(**job) for job in jobs]
 
 @router.get("/recovery-jobs/{job_id}", response_model=RecoveryJobResponse)
 def get_recovery_job(
