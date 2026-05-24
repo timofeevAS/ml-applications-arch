@@ -7,10 +7,6 @@ from ml_core.models.base import BaseTimeSeriesModel
 class LocalModelStorage:
     """
     Локальное хранилище моделей.
-
-    Пока модели можно сохранять в файл через pickle.
-    В будущем это место можно заменить на MLflow, S3, базу данных
-    или другое полноценное model registry.
     """
 
     def __init__(self, storage_dir: str = "artifacts/models") -> None:
