@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from psycopg import Connection
 
 from app.database import get_connection
@@ -34,16 +34,20 @@ def get_sensor_readings(
     sensor_id: int,
     from_: datetime | None = Query(default=None, alias="from"),
     to: datetime | None = Query(default=None),
-    limit: int = Query(default=1000, ge=1, le=10_000),
     connection: Connection = Depends(get_connection),
 ) -> list[SensorReadingResponse]:
+    if from_ is None or to is None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Query parameters 'from' and 'to' are required.",
+        )
     query = """
         SELECT
             measured_at AS timestamp,
             value,
             is_recovered,
             metadata
-        FROM measurements_history
+        FROM measurements
         WHERE sensor_id = %s
     """
     params: list[object] = [sensor_id]
@@ -56,8 +60,7 @@ def get_sensor_readings(
         query += " AND measured_at <= %s"
         params.append(to)
 
-    query += " ORDER BY measured_at LIMIT %s"
-    params.append(limit)
+    query += " ORDER BY measured_at"
 
     with connection.cursor() as cursor:
         cursor.execute(query, params)
@@ -78,7 +81,7 @@ def get_sensor_summary(
             COUNT(*) FILTER (WHERE value IS NULL) AS missing_count,
             COUNT(*) FILTER (WHERE is_recovered = true) AS recovered_count,
             COUNT(*) FILTER (WHERE value IS NULL AND is_recovered = false) AS not_recovered_count
-        FROM measurements_history
+        FROM measurements
         WHERE sensor_id = %s
     """
     params: list[object] = [sensor_id]
