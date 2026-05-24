@@ -1,37 +1,61 @@
+from app.database import get_connection
 from app.main import app
 from fastapi.testclient import TestClient
 
 client = TestClient(app)
 
 
+class FakeCursor:
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc_value, traceback):
+        pass
+
+    def execute(self, query: str):
+        pass
+
+    def fetchall(self):
+        return [
+            {
+                "id": 2,
+                "name": "sensor_20002",
+                "source": "digitraffic",
+                "unit": "veh/h",
+            }
+        ]
+
+
+class FakeConnection:
+    def cursor(self):
+        return FakeCursor()
+
+
+def override_get_connection():
+    return FakeConnection()
+
+
 def test_get_sensors():
-    response = client.get("/api/sensors")
+    app.dependency_overrides[get_connection] = override_get_connection
 
-    assert response.status_code == 200
+    try:
+        response = client.get("/api/sensors")
 
-    data = response.json()
+        assert response.status_code == 200
 
-    assert isinstance(data, list)
-    assert len(data) == 3
+        data = response.json()
 
-    assert data == [
-        {
-            "id": 1,
-            "name": "Датчик 1",
-            "metric": "vehicle_count_last_hour",
-            "unit": "vehicles",
-        },
-        {
-            "id": 2,
-            "name": "Датчик 2",
-            "metric": "vehicle_count_last_hour",
-            "unit": "vehicles",
-        },
-        {
-            "id": 3,
-            "name": "Датчик 3",
-            "metric": "vehicle_count_last_hour",
-            "unit": "vehicles",
-        },
-    ]
+        assert isinstance(data, list)
+        assert len(data) == 1
 
+        assert data == [
+            {
+                "id": 2,
+                "name": "sensor_20002",
+                "source": "digitraffic",
+                "unit": "veh/h",
+            }
+        ]
+
+    finally:
+        app.dependency_overrides.clear()
