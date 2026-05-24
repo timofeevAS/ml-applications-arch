@@ -26,6 +26,19 @@ def test_digitraffic_fetch_smoke(station_ids, expected_len):
 
     assert len(data) == expected_len
 
+
+def test_digitraffic_calculate_hourly_flow_returns_none_when_any_lane_value_is_null():
+    sensor_values = [
+        {"value": value}
+        for value in [None, 0, 0, 1, None]
+    ]
+
+    result = DigitrafficSource.calculate_hourly_flow(sensor_values)
+
+    assert result is None
+
+
+
 def test_digitraffic_transform():
     transformer = DigitrafficTransformer()
 
@@ -48,12 +61,12 @@ def test_digitraffic_transform():
 
     assert result[0].sensor_id == "DIGITRAFFIC:20002"
     assert result[0].timestamp == "2026-04-10T20:52:03Z"
-    assert result[0].value == 312.0
+    assert result[0].value == 312
     assert result[0].value_metadata["unit"] == "kpl/h"
 
     assert result[1].sensor_id == "DIGITRAFFIC:23001"
     assert result[1].timestamp == "2026-04-10T20:52:03Z"
-    assert result[1].value == 32.0
+    assert result[1].value == 32
     assert result[1].value_metadata["unit"] == "kpl/h"
 
 def test_digitraffic_transform_empty():
@@ -71,7 +84,7 @@ def test_digitraffic_stddout_publisher(capsys):
             Measurment(
                 sensor_id="20002:5080",
                 timestamp="2026-04-10T20:52:03Z",
-                value=312.0,
+                value=312,
                 value_metadata={"unit": "kpl/h",
                                 "time_window_start" : "2026-04-10T20:45:00Z",
                                 "time_window_end" : "2026-04-10T20:50:00Z"},
@@ -86,7 +99,7 @@ def test_digitraffic_stddout_publisher(capsys):
 
     assert output["sensor_id"] == "20002:5080"
     assert output["timestamp"] == "2026-04-10T20:52:03Z"
-    assert output["value"] == 312.0
+    assert output["value"] == 312
     assert output["value_metadata"]["unit"] == "kpl/h"
     assert output["value_metadata"]["time_window_start"] == "2026-04-10T20:45:00Z"
     assert output["value_metadata"]["time_window_end"] == "2026-04-10T20:50:00Z"
