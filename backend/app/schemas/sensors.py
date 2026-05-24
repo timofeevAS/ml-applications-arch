@@ -29,3 +29,17 @@ class SensorReadingResponse(BaseModel):
     is_recovered: bool
     metadata: dict[str, Any] = Field(default_factory=dict)
 
+class SensorSummaryResponse(BaseModel):
+    """
+    sensor_id             номер датчика
+    points_count          всего точек
+    missing_count         количество пропусков
+    recovered_count       количество восстановленных значений
+    not_recovered_count   количество ещё не восстановленных пропусков
+    """
+    sensor_id: int
+    points_count: int
+    missing_count: int
+    recovered_count: int
+    not_recovered_count: int
+

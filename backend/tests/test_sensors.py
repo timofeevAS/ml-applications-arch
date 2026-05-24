@@ -22,6 +22,17 @@ class FakeCursor:
         self.query = query
         self.params = params
 
+    def fetchone(self):
+        if "COUNT(*) AS points_count" in self.query:
+            return {
+                "points_count": 3,
+                "missing_count": 1,
+                "recovered_count": 1,
+                "not_recovered_count": 1,
+            }
+
+        return None
+
     def fetchall(self):
         if "FROM sensors" in self.query:
             return [
@@ -122,6 +133,27 @@ def test_get_sensor_readings():
                 "metadata": {"source": "test"},
             },
         ]
+
+    finally:
+        app.dependency_overrides.clear()
+
+def test_get_sensor_summary():
+    app.dependency_overrides[get_connection] = override_get_connection
+
+    try:
+        response = client.get("/api/sensors/2/summary")
+
+        assert response.status_code == 200
+
+        data = response.json()
+
+        assert data == {
+            "sensor_id": 2,
+            "points_count": 3,
+            "missing_count": 1,
+            "recovered_count": 1,
+            "not_recovered_count": 1,
+        }
 
     finally:
         app.dependency_overrides.clear()
