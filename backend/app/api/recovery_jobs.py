@@ -4,6 +4,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
+from fastapi.responses import FileResponse
 from psycopg import Connection
 
 from app.database import get_connection
@@ -139,3 +140,55 @@ def get_recovery_job(
         )
 
     return RecoveryJobResponse(**job)
+
+@router.get("/recovery-jobs/{job_id}/result")
+def download_recovery_job_result(
+    job_id: int,
+    connection: Connection = Depends(get_connection),
+) -> FileResponse:
+    with connection.cursor() as cursor:
+        cursor.execute(
+            """
+            SELECT
+                batch_jobs.result_file,
+                batch_job_status.status
+            FROM batch_jobs
+            JOIN batch_job_status
+                ON batch_jobs.status_id = batch_job_status.id
+            WHERE batch_jobs.id = %s;
+            """,
+            [job_id],
+        )
+        job = cursor.fetchone()
+
+    if job is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Recovery job with id={job_id} was not found.",
+        )
+
+    if job["status"] != "done":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Recovery job result is not ready yet.",
+        )
+
+    if job["result_file"] is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Recovery job result file was not found.",
+        )
+
+    result_path = Path(job["result_file"])
+
+    if not result_path.exists():
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Recovery job result file does not exist on disk.",
+        )
+
+    return FileResponse(
+        path=result_path,
+        media_type="text/csv",
+        filename=result_path.name,
+    )
