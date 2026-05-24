@@ -44,7 +44,7 @@ class FakeCursor:
                 }
             ]
 
-        if "FROM measurements_history" in self.query:
+        if "FROM measurements" in self.query:
             return [
                 {
                     "timestamp": datetime(2022, 1, 1, 0, 0, 0, tzinfo=UTC),
@@ -106,7 +106,11 @@ def test_get_sensor_readings():
     app.dependency_overrides[get_connection] = override_get_connection
 
     try:
-        response = client.get("/api/sensors/2/readings?limit=3")
+        response = client.get(
+            "/api/sensors/2/readings"
+            "?from=2022-01-01T00:00:00Z"
+            "&to=2022-01-01T00:00:10Z"
+        )
 
         assert response.status_code == 200
 
@@ -153,6 +157,20 @@ def test_get_sensor_summary():
             "missing_count": 1,
             "recovered_count": 1,
             "not_recovered_count": 1,
+        }
+
+    finally:
+        app.dependency_overrides.clear()
+
+def test_get_sensor_readings_requires_date_range():
+    app.dependency_overrides[get_connection] = override_get_connection
+
+    try:
+        response = client.get("/api/sensors/2/readings")
+
+        assert response.status_code == 400
+        assert response.json() == {
+            "detail": "Query parameters 'from' and 'to' are required."
         }
 
     finally:
