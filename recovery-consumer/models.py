@@ -5,7 +5,7 @@ import logging
 from datetime import UTC, datetime
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
 logger = logging.getLogger(__name__)
@@ -79,6 +79,12 @@ class RecoveryJobMessage(BaseModel):
     model_version: str = "latest"
 
     model_config = ConfigDict(frozen=True)
+
+    @model_validator(mode="after")
+    def validate_time_interval(self) -> "RecoveryJobMessage":
+        if self.end_time <= self.start_time:
+            raise ValueError("end_time must be greater than start_time.")
+        return self
 
     @classmethod
     def from_json(cls, raw: bytes | str) -> "RecoveryJobMessage":
