@@ -12,7 +12,7 @@ from sources.base import Source
 @dataclass(slots=True)
 class DigitrafficTrafficFlowHourlySensor:
     station_id: int
-    sensor_value: int
+    sensor_value: int | None
     measured_time: datetime
     unit: str
 
@@ -21,6 +21,12 @@ class DigitrafficSource(Source):
         super().__init__()
         self.station_ids = station_ids
 
+    @staticmethod
+    def calculate_hourly_flow(sensor_values: list[dict]) -> int | None:
+        if any(sv["value"] is None for sv in sensor_values):
+            return None
+
+        return sum(sv["value"] for sv in sensor_values)
 
     def fetch(self) -> list[DigitrafficTrafficFlowHourlySensor]:
         data: list[DigitrafficTrafficFlowHourlySensor] = []
@@ -44,9 +50,7 @@ class DigitrafficSource(Source):
                 if pattern.fullmatch(row["name"])
             ]
 
-            hourly_flow = 0
-            for sv in sensor_values:
-                hourly_flow += sv["value"]
+            hourly_flow = self.calculate_hourly_flow(sensor_values)
 
             data.append(DigitrafficTrafficFlowHourlySensor(
                 station_id=station_id,
@@ -122,13 +126,15 @@ class DigitrafficHistoryReplaySource(Source):
         """
         try:
             ts_str, value_str = line.split(",", 1)
+            value_str = value_str.strip()
             return DigitrafficTrafficFlowHourlySensor(
                 station_id=station_id,
-                sensor_value=int(value_str),
+                sensor_value=None if value_str == "" else int(value_str),
                 measured_time=datetime.fromisoformat(ts_str),
                 unit="veh/h",
             )
-        except (ValueError, TypeError):
+        except (ValueError, TypeError) as e:
+            print(e)
             return None
 
     def _ensure_open(self, state: _ReplayFileState) -> TextIO:
