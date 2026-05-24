@@ -1,0 +1,79 @@
+from __future__ import annotations
+
+import json
+import logging
+from datetime import UTC, datetime
+from typing import Any
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+
+logger = logging.getLogger(__name__)
+
+
+class SensorIdentity(BaseModel):
+    source: str
+    name: str
+    unit: str
+
+    model_config = ConfigDict(frozen=True)
+
+
+class MeasurementMessage(BaseModel):
+    sensor_external_id: str = Field(alias="sensor_id")
+    measured_at: datetime = Field(alias="timestamp")
+    value: float | None = None
+    metadata: dict[str, Any] = Field(default_factory=dict, alias="value_metadata")
+
+    model_config = ConfigDict(frozen=True, populate_by_name=True)
+
+    @field_validator("sensor_external_id")
+    @classmethod
+    def validate_sensor_external_id(cls, value: str) -> str:
+        if not value:
+            raise ValueError("sensor_id must not be empty.")
+        return value
+
+    @field_validator("measured_at")
+    @classmethod
+    def validate_measured_at(cls, value: datetime) -> datetime:
+        if value.tzinfo is None:
+            logger.info("Timestamp has no timezone, assuming UTC timestamp=%s", value.isoformat())
+            return value.replace(tzinfo=UTC)
+        return value
+
+    @field_validator("metadata", mode="before")
+    @classmethod
+    def normalize_metadata(cls, value: Any) -> dict[str, Any]:
+        if value is None:
+            return {}
+        if not isinstance(value, dict):
+            raise ValueError("value_metadata must be an object.")
+        return value
+
+    @property
+    def sensor(self) -> SensorIdentity:
+        source, raw_name = parse_sensor_external_id(self.sensor_external_id)
+        unit = self.metadata.get("unit")
+
+        return SensorIdentity(
+            source=source,
+            name=f"sensor_{raw_name}",
+            unit=str(unit) if unit else "unknown",
+        )
+
+    @classmethod
+    def from_json(cls, raw: bytes | str) -> MeasurementMessage:
+        if isinstance(raw, bytes):
+            raw = raw.decode("utf-8")
+
+        data = json.loads(raw)
+        return cls.model_validate(data)
+
+
+def parse_sensor_external_id(value: str) -> tuple[str, str]:
+    if ":" not in value:
+        return "unknown", value
+
+    source, name = value.split(":", 1)
+    return source.lower(), name

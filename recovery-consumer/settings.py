@@ -1,0 +1,26 @@
+from __future__ import annotations
+
+from pydantic import Field
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    kafka_bootstrap_servers: str = Field(
+        default="localhost:9092",
+        alias="KAFKA_BOOTSTRAP_SERVERS",
+    )
+    kafka_topic: str = Field(default="measurements", alias="KAFKA_TOPIC")
+    kafka_group_id: str = Field(default="recovery-consumer", alias="KAFKA_GROUP_ID")
+    db_dsn: str = Field(
+        default="host=localhost port=15432 dbname=tsdb user=user password=password",
+        alias="DB_DSN",
+    )
+
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+
+settings = Settings()
