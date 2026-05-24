@@ -25,6 +25,16 @@ class Settings(BaseSettings):
         alias="RECOVERY_KAFKA_GROUP_ID",
     )
 
+    stream_expected_step_seconds: int = Field(
+    default=60,
+    alias="STREAM_EXPECTED_STEP_SECONDS",
+    )
+
+    stream_buffer_size: int = Field(
+        default=500,
+        alias="STREAM_BUFFER_SIZE",
+    )
+
     model_config = SettingsConfigDict(
         env_file=".env",
         env_file_encoding="utf-8",
