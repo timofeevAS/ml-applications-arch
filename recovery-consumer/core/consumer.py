@@ -4,10 +4,10 @@ import logging
 
 from kafka import KafkaConsumer
 
-from batch_worker import BatchRecoveryWorker
-from models import MeasurementMessage, RecoveryJobMessage
-from repo import MeasurementsRepo
-from settings import settings
+from core.models import MeasurementMessage, RecoveryJobMessage
+from core.repo import MeasurementsRepo
+from core.settings import settings
+from workers.batch_worker import BatchRecoveryWorker
 
 
 logger = logging.getLogger(__name__)

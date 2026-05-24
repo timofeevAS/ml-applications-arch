@@ -1,8 +1,8 @@
 import logging
 
-from ml_client import MLInferenceClient
-from models import RecoveryJobMessage
-from repo import MeasurementsRepo
+from core.ml_client import MLInferenceClient
+from core.models import RecoveryJobMessage
+from core.repo import MeasurementsRepo
 
 logger = logging.getLogger(__name__)
 

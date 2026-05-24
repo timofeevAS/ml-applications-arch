@@ -5,7 +5,7 @@ import logging
 from psycopg import Connection
 from psycopg.types.json import Jsonb
 
-from models import MeasurementMessage, SensorIdentity
+from core.models import MeasurementMessage, SensorIdentity
 
 
 logger = logging.getLogger(__name__)

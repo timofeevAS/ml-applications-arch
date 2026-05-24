@@ -5,12 +5,11 @@ import logging
 import psycopg
 from pydantic import ValidationError
 
-from consumer import build_consumer
-from ml_client import MLInferenceClient
-from models import MeasurementMessage
-from repo import MeasurementsRepo
-from settings import settings
-from stream_worker import StreamRecoveryWorker
+from core.consumer import build_recovery_consumer, handle_recovery_job
+from core.ml_client import MLInferenceClient
+from core.repo import MeasurementsRepo
+from core.settings import settings
+from workers.batch_worker import BatchRecoveryWorker
 
 
 logging.basicConfig(
@@ -21,14 +20,13 @@ logger = logging.getLogger(__name__)
 
 
 def main() -> None:
-    logger.info("Starting stream recovery worker application")
+    logger.info("Starting batch recovery worker application")
 
-    consumer = build_consumer()
-
+    consumer = build_recovery_consumer()
     logger.info(
-        "Started Kafka stream consumer topic=%s group_id=%s bootstrap_servers=%s",
-        settings.kafka_topic,
-        settings.kafka_group_id,
+        "Started Kafka batch recovery consumer topic=%s group_id=%s bootstrap_servers=%s",
+        settings.recovery_kafka_topic,
+        settings.recovery_kafka_group_id,
         settings.kafka_bootstrap_servers,
     )
 
@@ -40,17 +38,11 @@ def main() -> None:
 
             repo = MeasurementsRepo(conn)
             ml_client = MLInferenceClient()
-
-            worker = StreamRecoveryWorker(
-                repo=repo,
-                ml_client=ml_client,
-                expected_step_seconds=settings.stream_expected_step_seconds,
-                buffer_size=settings.stream_buffer_size,
-            )
+            worker = BatchRecoveryWorker(repo=repo, ml_client=ml_client)
 
             for message in consumer:
                 logger.info(
-                    "Received stream measurement topic=%s partition=%s offset=%s key=%s payload_size=%s",
+                    "Received batch recovery job message topic=%s partition=%s offset=%s key=%s payload_size=%s",
                     message.topic,
                     message.partition,
                     message.offset,
@@ -59,23 +51,28 @@ def main() -> None:
                 )
 
                 try:
-                    measurement = MeasurementMessage.from_json(message.value)
-                    worker.handle(measurement)
+                    handle_recovery_job(worker, message.value)
 
                 except (ValueError, ValidationError) as exc:
                     logger.warning(
-                        "Skipping invalid stream measurement topic=%s partition=%s offset=%s error=%s",
+                        "Skipping invalid batch recovery job message topic=%s partition=%s offset=%s error=%s",
                         message.topic,
                         message.partition,
                         message.offset,
                         exc,
                     )
                     consumer.commit()
+                    logger.info(
+                        "Committed skipped batch recovery job message topic=%s partition=%s offset=%s",
+                        message.topic,
+                        message.partition,
+                        message.offset,
+                    )
                     continue
 
                 except Exception:
                     logger.exception(
-                        "Failed to process stream measurement topic=%s partition=%s offset=%s. Offset is not committed.",
+                        "Failed to process batch recovery job message topic=%s partition=%s offset=%s. Offset is not committed.",
                         message.topic,
                         message.partition,
                         message.offset,
@@ -83,18 +80,17 @@ def main() -> None:
                     continue
 
                 consumer.commit()
-
                 logger.info(
-                    "Committed stream measurement topic=%s partition=%s offset=%s",
+                    "Committed batch recovery job message topic=%s partition=%s offset=%s",
                     message.topic,
                     message.partition,
                     message.offset,
                 )
 
     finally:
-        logger.info("Closing Kafka stream consumer")
+        logger.info("Closing Kafka batch recovery consumer")
         consumer.close()
-        logger.info("Kafka stream consumer closed")
+        logger.info("Kafka batch recovery consumer closed")
 
 
 if __name__ == "__main__":

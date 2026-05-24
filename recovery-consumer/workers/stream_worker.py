@@ -5,9 +5,9 @@ from collections import defaultdict, deque
 from datetime import timedelta
 from typing import Deque
 
-from ml_client import MLInferenceClient
-from models import MeasurementMessage, RecoveryJobMessage
-from repo import MeasurementsRepo
+from core.ml_client import MLInferenceClient
+from core.models import MeasurementMessage, RecoveryJobMessage
+from core.repo import MeasurementsRepo
 
 logger = logging.getLogger(__name__)
 
