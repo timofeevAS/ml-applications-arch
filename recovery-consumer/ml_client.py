@@ -1,28 +1,59 @@
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+from typing import Any
+
 from models import RecoveryJobMessage
+
+
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+
+
+from ml_core.pipeline import RecoveryPipeline  # noqa: E402
 
 
 class MLInferenceClient:
     """
     Локальный клиент ML-прослойки.
 
-    Сейчас ML inference не вынесен в отдельный сервис,
-    поэтому worker обращается к ml_core напрямую как к Python-модулю.
+    Recovery worker передает данные в ml_core и получает восстановленные точки.
     """
 
-    def recover(self, job: RecoveryJobMessage, values: list[dict]) -> list[dict]:
-        """
-        Заглушка, чтобы проверить поток:
-        Kafka -> Recovery Worker -> ML layer -> save result.
-        """
+    def __init__(self) -> None:
+        self.pipeline = RecoveryPipeline()
+
+    def recover(
+        self,
+        job: RecoveryJobMessage,
+        values: list[dict[str, Any]],
+    ) -> list[dict[str, Any]]:
+        result = self.pipeline.recover(
+            sensor_id=job.sensor_id,
+            start_time=job.start_time,
+            end_time=job.end_time,
+            values=values,
+            model_name=job.model_name,
+            model_version=job.model_version,
+            metadata={
+                "job_id": job.job_id,
+            },
+        )
+
         return [
             {
-                "timestamp": job.start_time.isoformat(),
-                "value": 0.0,
+                "timestamp": point["timestamp"],
+                "value": point["value"],
                 "is_recovered": True,
                 "metadata": {
                     "job_id": job.job_id,
                     "model_name": job.model_name,
                     "model_version": job.model_version,
+                    "inference_mode": "local_ml_core",
+                    **point.get("metadata", {}),
                 },
             }
+            for point in result
         ]
