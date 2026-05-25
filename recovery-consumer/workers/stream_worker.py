@@ -54,6 +54,15 @@ class StreamRecoveryWorker:
 
         buffer = self.buffers[measurement.sensor_external_id]
 
+        if buffer and measurement.measured_at <= buffer[-1].measured_at:
+            logger.debug(
+                "Skip old or duplicate stream measurement sensor_id=%s measured_at=%s last_buffer_time=%s",
+                measurement.sensor_external_id,
+                measurement.measured_at.isoformat(),
+                buffer[-1].measured_at.isoformat(),
+            )
+            return
+
         if buffer:
             previous = buffer[-1]
 
@@ -167,14 +176,19 @@ class StreamRecoveryWorker:
 
         values = self._build_values_from_context(context)
 
+        job_end_time = null_end
+
+        if job_end_time <= null_start:
+            job_end_time = null_start + self.expected_step
+
         job = RecoveryJobMessage(
             job_id=f"stream-null-gap-{sensor_id}-{null_start.isoformat()}",
             sensor_id=sensor_id,
             start_time=null_start,
-            end_time=null_end,
+            end_time=job_end_time,
             model_name=self.model_name,
             model_version=self.model_version,
-        )
+            )
 
         restored_points = self.ml_client.recover(job=job, values=values)
 
@@ -193,6 +207,11 @@ class StreamRecoveryWorker:
         self.repo.save_recovered_points(
             sensor_external_id=sensor_id,
             points=restored_null_points,
+        )
+
+        self._replace_nulls_in_buffer(
+            sensor_id=sensor_id,
+            restored_points=restored_null_points,
         )
 
         logger.info(
@@ -253,3 +272,40 @@ class StreamRecoveryWorker:
             ],
             key=lambda item: item["timestamp"],
         )
+
+    def _replace_nulls_in_buffer(
+        self,
+        sensor_id: str,
+        restored_points: list[dict],
+    ) -> None:
+        if not restored_points:
+            return
+
+        restored_by_timestamp = {
+            point["timestamp"]: point["value"]
+            for point in restored_points
+        }
+
+        buffer = self.buffers[sensor_id]
+        updated_buffer = deque(maxlen=buffer.maxlen)
+
+        for measurement in buffer:
+            timestamp = measurement.measured_at.isoformat()
+
+            if timestamp in restored_by_timestamp:
+                updated_buffer.append(
+                    MeasurementMessage(
+                        sensor_id=measurement.sensor_external_id,
+                        timestamp=measurement.measured_at,
+                        value=restored_by_timestamp[timestamp],
+                        value_metadata={
+                            **(measurement.metadata or {}),
+                            "recovered_by": "stream_worker",
+                            "recovery_type": "null_value",
+                        },
+                    )
+                )
+            else:
+                updated_buffer.append(measurement)
+
+        self.buffers[sensor_id] = updated_buffer

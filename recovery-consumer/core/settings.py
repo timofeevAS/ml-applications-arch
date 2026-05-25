@@ -26,13 +26,18 @@ class Settings(BaseSettings):
     )
 
     stream_expected_step_seconds: int = Field(
-    default=60,
-    alias="STREAM_EXPECTED_STEP_SECONDS",
+        default=1,
+        alias="STREAM_EXPECTED_STEP_SECONDS",
     )
 
     stream_buffer_size: int = Field(
         default=500,
         alias="STREAM_BUFFER_SIZE",
+    )
+
+    stream_poll_interval_seconds: int = Field(
+        default=2,
+        alias="STREAM_POLL_INTERVAL_SECONDS",
     )
 
     model_config = SettingsConfigDict(

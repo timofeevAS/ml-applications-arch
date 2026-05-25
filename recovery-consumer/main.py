@@ -5,9 +5,9 @@ import logging
 import psycopg
 from pydantic import ValidationError
 
-from consumer import build_consumer, handle_message
-from repo import MeasurementsRepo
-from settings import settings
+from core.consumer import build_consumer, handle_message
+from core.repo import MeasurementsRepo
+from core.settings import settings
 
 
 logging.basicConfig(

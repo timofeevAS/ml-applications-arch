@@ -172,21 +172,83 @@ class MeasurementsRepo:
         sensor_external_id: str,
         points: list[dict],
     ) -> None:
+        """
+        Сохраняет восстановленные точки в тот же sensor_id,
+        к которому относятся исходные измерения.
+
+        Если timestamp уже есть в measurements — обновляем строку.
+        Если timestamp отсутствовал — вставляем новую строку.
+        """
+
         if not points:
             return
 
-        sensor = MeasurementMessage(
-            sensor_id=sensor_external_id,
-            timestamp=points[0]["timestamp"],
-            value=None,
-            value_metadata={},
-        ).sensor
-
         with self.conn.transaction():
-            sensor_id = self.get_or_create_sensor(sensor)
-
             with self.conn.cursor() as cur:
+                cur.execute(
+                    """
+                    SELECT id
+                    FROM sensors
+                    WHERE name = %s
+                    LIMIT 1;
+                    """,
+                    (sensor_external_id,),
+                )
+
+                sensor_row = cur.fetchone()
+
+                if sensor_row is None:
+                    raise RuntimeError(
+                        f"Sensor not found for recovered points: {sensor_external_id}"
+                    )
+
+                sensor_id = int(sensor_row[0])
+
                 for point in points:
+                    point_metadata = point.get("metadata", {}) or {}
+
+                    cur.execute(
+                        """
+                        SELECT id
+                        FROM measurements
+                        WHERE sensor_id = %s
+                          AND measured_at = %s;
+                        """,
+                        (
+                            sensor_id,
+                            point["timestamp"],
+                        ),
+                    )
+
+                    row = cur.fetchone()
+
+                    if row is not None:
+                        measurement_id = int(row[0])
+
+                        cur.execute(
+                            """
+                            UPDATE measurements
+                            SET value = %s,
+                                is_recovered = true,
+                                metadata = COALESCE(metadata, '{}'::jsonb) || %s
+                            WHERE id = %s;
+                            """,
+                            (
+                                point["value"],
+                                Jsonb(point_metadata),
+                                measurement_id,
+                            ),
+                        )
+
+                        logger.info(
+                            "Updated recovered measurement id=%s sensor_db_id=%s measured_at=%s",
+                            measurement_id,
+                            sensor_id,
+                            point["timestamp"],
+                        )
+
+                        continue
+
                     cur.execute(
                         """
                         INSERT INTO measurements (
@@ -197,13 +259,78 @@ class MeasurementsRepo:
                             created_at,
                             sensor_id
                         )
-                        VALUES (%s, %s, true, %s, now(), %s)
-                        ON CONFLICT DO NOTHING;
+                        VALUES (%s, %s, true, %s, now(), %s);
                         """,
                         (
-                         point["timestamp"],
-                         point["value"],
-                         Jsonb(point.get("metadata", {})),
-                         sensor_id,
+                            point["timestamp"],
+                            point["value"],
+                            Jsonb(point_metadata),
+                            sensor_id,
                         ),
                     )
+
+                    logger.info(
+                        "Inserted recovered measurement sensor_db_id=%s measured_at=%s",
+                        sensor_id,
+                        point["timestamp"],
+                    )
+
+    def get_recent_measurements_for_stream_recovery(
+        self,
+        limit_per_sensor: int,
+        include_recovered: bool = False,
+    ) -> list[MeasurementMessage]:
+        """
+        Возвращает последние N измерений для каждого датчика.
+        """
+
+        with self.conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT
+                    source,
+                    name,
+                    unit,
+                    measured_at,
+                    value,
+                    metadata
+                FROM (
+                    SELECT
+                        s.source,
+                        s.name,
+                        s.unit,
+                        m.measured_at,
+                        m.value,
+                        m.metadata,
+                        m.is_recovered,
+                        row_number() OVER (
+                            PARTITION BY m.sensor_id
+                            ORDER BY m.measured_at DESC
+                        ) AS rn
+                    FROM measurements m
+                    JOIN sensors s ON s.id = m.sensor_id
+                    WHERE (%s = true OR m.is_recovered = false)
+                ) t
+                WHERE rn <= %s
+                ORDER BY source, name, measured_at;
+                """,
+                (include_recovered, limit_per_sensor),
+            )
+
+            rows = cur.fetchall()
+
+        measurements: list[MeasurementMessage] = []
+
+        for source, name, unit, measured_at, value, metadata in rows:
+            sensor_external_id = name
+
+            measurements.append(
+                MeasurementMessage(
+                    sensor_id=sensor_external_id,
+                    timestamp=measured_at,
+                    value=value,
+                    value_metadata=metadata or {},
+                )
+            )
+
+        return measurements

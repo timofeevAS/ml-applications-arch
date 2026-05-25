@@ -1,13 +1,11 @@
 from __future__ import annotations
 
 import logging
+import time
 
 import psycopg
-from pydantic import ValidationError
 
-from core.consumer import build_consumer
 from core.ml_client import MLInferenceClient
-from core.models import MeasurementMessage
 from core.repo import MeasurementsRepo
 from core.settings import settings
 from workers.stream_worker import StreamRecoveryWorker
@@ -17,84 +15,47 @@ logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s %(levelname)s %(name)s: %(message)s",
 )
+
 logger = logging.getLogger(__name__)
 
 
 def main() -> None:
     logger.info("Starting stream recovery worker application")
+    logger.info("Connecting to TimescaleDB")
 
-    consumer = build_consumer()
+    with psycopg.connect(settings.db_dsn) as conn:
+        logger.info("Connected to TimescaleDB")
 
-    logger.info(
-        "Started Kafka stream consumer topic=%s group_id=%s bootstrap_servers=%s",
-        settings.kafka_topic,
-        settings.kafka_group_id,
-        settings.kafka_bootstrap_servers,
-    )
+        repo = MeasurementsRepo(conn)
+        ml_client = MLInferenceClient()
 
-    try:
-        logger.info("Connecting to TimescaleDB")
+        worker = StreamRecoveryWorker(
+            repo=repo,
+            ml_client=ml_client,
+            expected_step_seconds=settings.stream_expected_step_seconds,
+            buffer_size=settings.stream_buffer_size,
+        )
 
-        with psycopg.connect(settings.db_dsn) as conn:
-            logger.info("Connected to TimescaleDB")
+        while True:
+            logger.info("Reading recent measurements from DB")
 
-            repo = MeasurementsRepo(conn)
-            ml_client = MLInferenceClient()
-
-            worker = StreamRecoveryWorker(
-                repo=repo,
-                ml_client=ml_client,
-                expected_step_seconds=settings.stream_expected_step_seconds,
-                buffer_size=settings.stream_buffer_size,
+            measurements = repo.get_recent_measurements_for_stream_recovery(
+                limit_per_sensor=settings.stream_buffer_size,
             )
 
-            for message in consumer:
-                logger.info(
-                    "Received stream measurement topic=%s partition=%s offset=%s key=%s payload_size=%s",
-                    message.topic,
-                    message.partition,
-                    message.offset,
-                    message.key,
-                    len(message.value),
-                )
+            logger.info(
+                "Loaded measurements from DB count=%s",
+                len(measurements),
+            )
 
-                try:
-                    measurement = MeasurementMessage.from_json(message.value)
-                    worker.handle(measurement)
+            for measurement in measurements:
+                worker.handle(measurement)
 
-                except (ValueError, ValidationError) as exc:
-                    logger.warning(
-                        "Skipping invalid stream measurement topic=%s partition=%s offset=%s error=%s",
-                        message.topic,
-                        message.partition,
-                        message.offset,
-                        exc,
-                    )
-                    consumer.commit()
-                    continue
+            conn.commit()
 
-                except Exception:
-                    logger.exception(
-                        "Failed to process stream measurement topic=%s partition=%s offset=%s. Offset is not committed.",
-                        message.topic,
-                        message.partition,
-                        message.offset,
-                    )
-                    continue
+            logger.info("Stream recovery iteration finished")
 
-                consumer.commit()
-
-                logger.info(
-                    "Committed stream measurement topic=%s partition=%s offset=%s",
-                    message.topic,
-                    message.partition,
-                    message.offset,
-                )
-
-    finally:
-        logger.info("Closing Kafka stream consumer")
-        consumer.close()
-        logger.info("Kafka stream consumer closed")
+            time.sleep(settings.stream_poll_interval_seconds)
 
 
 if __name__ == "__main__":
