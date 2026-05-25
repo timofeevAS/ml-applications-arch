@@ -1,3 +1,4 @@
+import logging
 import os
 import shutil
 from pathlib import Path
@@ -8,9 +9,11 @@ from fastapi.responses import FileResponse
 from psycopg import Connection
 
 from app.database import get_connection
+from app.kafka import KAFKA_BOOTSTRAP_SERVERS, RECOVERY_JOBS_TOPIC, publish_recovery_job
 from app.schemas.recovery_jobs import RecoveryJobResponse
 
 router = APIRouter()
+logger = logging.getLogger(__name__)
 
 RECOVERY_JOBS_INPUT_DIR = Path(
     os.getenv("RECOVERY_JOBS_INPUT_DIR", "../storage/recovery_jobs/input")
@@ -101,6 +104,32 @@ def create_recovery_job(
         created_job = cursor.fetchone()
 
     connection.commit()
+
+    kafka_message = {
+        "job_id": created_job["id"],
+        "sensor_id": created_job["sensor_id"],
+        "input_file": created_job["input_file"],
+    }
+
+    try:
+        publish_recovery_job(kafka_message)
+    except Exception as exc:
+        logger.exception(
+            "Failed to publish recovery job to Kafka topic=%s bootstrap_servers=%s job_id=%s",
+            RECOVERY_JOBS_TOPIC,
+            KAFKA_BOOTSTRAP_SERVERS,
+            created_job["id"],
+        )
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail={
+                "message": "Recovery job was created, but Kafka message was not published.",
+                "kafka_topic": RECOVERY_JOBS_TOPIC,
+                "kafka_bootstrap_servers": KAFKA_BOOTSTRAP_SERVERS,
+                "error_type": type(exc).__name__,
+                "error": str(exc),
+            },
+        ) from exc
 
     return RecoveryJobResponse(
         job_id=created_job["id"],
