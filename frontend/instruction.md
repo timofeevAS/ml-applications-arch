@@ -40,32 +40,20 @@ source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
+3. Следуем инструкциям из основного README.md
+
+Собираем frontend:
+
+```bash
+cd frontend
+npm install
+npm run build
+```
+
 Запустить backend:
 
 ```bash
 python -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 ```
 
-3. Запустить frontend
-   
-В отдельном терминале:
-
-3.1 Для запуска frontend нужен Node.j
-
-Проверить, установлен ли Node.js:
-
-```node -v```
-
-```npm -v```
-
-Если команды не находятся, на Windows можно установить Node.js LTS через winget:
-
-```winget install OpenJS.NodeJS.LTS```
-
-
-3.2 Запуск 
-```bash
-cd frontend
-npm install
-npm run dev
-```
+Наш сайт запущен.
