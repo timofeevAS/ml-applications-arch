@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import logging
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any # noqa: F401
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
