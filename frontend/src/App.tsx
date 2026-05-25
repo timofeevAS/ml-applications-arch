@@ -1,4 +1,5 @@
 import { lazy, Suspense, useEffect, useState } from "react";
+import type { UIEvent } from "react";
 import "./App.css";
 
 const ReadingsPlot = lazy(() =>
@@ -6,6 +7,8 @@ const ReadingsPlot = lazy(() =>
     default: module.ReadingsPlot,
   }))
 );
+
+const READINGS_PAGE_SIZE = 100;
 
 type Sensor = {
   id: number;
@@ -101,6 +104,8 @@ function App() {
   const [selectedSensorId, setSelectedSensorId] = useState<number | null>(null);
 
   const [readings, setReadings] = useState<Reading[]>([]);
+  const [visibleReadingsCount, setVisibleReadingsCount] =
+    useState(READINGS_PAGE_SIZE);
   const [summary, setSummary] = useState<Summary | null>(null);
 
   const [isLoadingSensors, setIsLoadingSensors] = useState(true);
@@ -363,6 +368,10 @@ function App() {
     }
   }, [activeTab, jobsStatusFilter]);
 
+  useEffect(() => {
+    setVisibleReadingsCount(READINGS_PAGE_SIZE);
+  }, [readings]);
+
   const selectedSensor = sensors.find(
     (sensor) => sensor.id === selectedSensorId
   );
@@ -377,6 +386,28 @@ function App() {
   const notRecoveredCount =
     summary?.not_recovered_count ??
     readings.filter((reading) => reading.value === null).length;
+  const visibleReadings = readings.slice(0, visibleReadingsCount);
+  const hasMoreReadings = visibleReadingsCount < readings.length;
+
+  function loadMoreReadings() {
+    setVisibleReadingsCount((currentCount) =>
+      Math.min(currentCount + READINGS_PAGE_SIZE, readings.length)
+    );
+  }
+
+  function handleReadingsTableScroll(event: UIEvent<HTMLDivElement>) {
+    if (!hasMoreReadings) {
+      return;
+    }
+
+    const element = event.currentTarget;
+    const remainingScroll =
+      element.scrollHeight - element.scrollTop - element.clientHeight;
+
+    if (remainingScroll < 120) {
+      loadMoreReadings();
+    }
+  }
 
   return (
     <main className="page">
@@ -522,33 +553,42 @@ function App() {
           <section className="panel">
             <h2>Последние измерения</h2>
 
-            <table>
-              <thead>
-                <tr>
-                  <th>Время</th>
-                  <th>Значение</th>
-                  <th>Статус</th>
-                </tr>
-              </thead>
+            <div
+              className="readings-table-wrapper"
+              onScroll={handleReadingsTableScroll}
+            >
+              <table>
+                <thead>
+                  <tr>
+                    <th>Время</th>
+                    <th>Значение</th>
+                    <th>Статус</th>
+                  </tr>
+                </thead>
 
-              <tbody>
-                {readings.map((reading) => {
-                  const status = getReadingStatus(reading);
+                <tbody>
+                  {visibleReadings.map((reading) => {
+                    const status = getReadingStatus(reading);
 
-                  return (
-                    <tr key={reading.timestamp}>
-                      <td>{reading.timestamp}</td>
-                      <td>{reading.value === null ? "—" : reading.value}</td>
-                      <td>
-                        <span className={`status ${status}`}>
-                          {getStatusLabel(status)}
-                        </span>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+                    return (
+                      <tr key={reading.timestamp}>
+                        <td>{reading.timestamp}</td>
+                        <td>{reading.value === null ? "—" : reading.value}</td>
+                        <td>
+                          <span className={`status ${status}`}>
+                            {getStatusLabel(status)}
+                          </span>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="readings-table-footer">
+              Показано {visibleReadings.length} из {readings.length}
+            </div>
           </section>
         </>
       )}
