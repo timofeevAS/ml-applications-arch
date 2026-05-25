@@ -254,55 +254,14 @@ input[type="file"]::file-selector-button:hover {
 .line-chart-wrapper {
   border: 1px solid var(--border);
   border-radius: 28px;
-  padding: 12px 12px 2px;
+  padding: 8px;
   background: var(--chart-bg);
   overflow: hidden;
 }
 
-.line-chart-svg {
+.line-chart-plot {
   width: 100%;
   height: 430px;
-  display: block;
-}
-
-.grid-line {
-  stroke: var(--chart-grid);
-  stroke-width: 1;
-  vector-effect: non-scaling-stroke;
-}
-
-.axis-line {
-  stroke: var(--text-muted);
-  stroke-width: 1;
-  vector-effect: non-scaling-stroke;
-}
-
-.sensor-line {
-  fill: none;
-  stroke: var(--chart-line);
-  stroke-width: 2;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  vector-effect: non-scaling-stroke;
-}
-
-.recovered-point {
-  fill: var(--recovered);
-  stroke: var(--chart-bg);
-  stroke-width: 2;
-  vector-effect: non-scaling-stroke;
-}
-
-.missing-point {
-  fill: var(--missing);
-  stroke: var(--chart-bg);
-  stroke-width: 2;
-  vector-effect: non-scaling-stroke;
-}
-
-.chart-axis-label {
-  fill: var(--text-muted);
-  font-size: 12px;
 }
 
 .cards {
