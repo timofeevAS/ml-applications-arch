@@ -16,9 +16,14 @@ class StreamRecoveryWorker:
     """
     Stream worker для восстановления пропусков в потоке измерений.
 
-    Worker получает новые measurement-сообщения, сохраняет их в БД,
-    копит небольшой буфер по каждому sensor_id и восстанавливает пропуски,
-    если между соседними точками обнаружен временной разрыв.
+    Worker слушает поток measurement-сообщений, поддерживает буфер последних
+    значений по каждому sensor_id и восстанавливает два типа пропусков:
+
+    1. Отсутствующие timestamp-ы, если между соседними точками есть временной разрыв.
+    2. Существующие timestamp-ы, у которых value = None.
+
+    Обычные входящие измерения сохраняются отдельным stream consumer-ом.
+    Этот worker сохраняет только восстановленные значения.
     """
 
     def __init__(
@@ -47,14 +52,12 @@ class StreamRecoveryWorker:
             measurement.value,
         )
 
-        # Сначала сохраняем реальное измерение.
-        self.repo.save(measurement)
-
         buffer = self.buffers[measurement.sensor_external_id]
 
         if buffer:
             previous = buffer[-1]
-            self._recover_gap_if_needed(
+
+            self._recover_timestamp_gap_if_needed(
                 previous=previous,
                 current=measurement,
                 context=list(buffer),
@@ -62,7 +65,12 @@ class StreamRecoveryWorker:
 
         buffer.append(measurement)
 
-    def _recover_gap_if_needed(
+        self._recover_null_values_if_needed(
+            sensor_id=measurement.sensor_external_id,
+            context=list(buffer),
+        )
+
+    def _recover_timestamp_gap_if_needed(
         self,
         previous: MeasurementMessage,
         current: MeasurementMessage,
@@ -80,23 +88,22 @@ class StreamRecoveryWorker:
             return
 
         logger.info(
-            "Detected stream gap sensor_id=%s start=%s end=%s delta=%s",
+            "Detected stream timestamp gap sensor_id=%s start=%s end=%s delta=%s",
             current.sensor_external_id,
             missing_start.isoformat(),
             missing_end.isoformat(),
             actual_delta,
         )
 
-        values = self._build_values_with_gap(
+        values = self._build_values_with_timestamp_gap(
             context=context,
-            previous=previous,
             current=current,
             missing_start=missing_start,
             missing_end=missing_end,
         )
 
         job = RecoveryJobMessage(
-            job_id=f"stream-{current.sensor_external_id}-{missing_start.isoformat()}",
+            job_id=f"stream-timestamp-gap-{current.sensor_external_id}-{missing_start.isoformat()}",
             sensor_id=current.sensor_external_id,
             start_time=missing_start,
             end_time=missing_end,
@@ -112,28 +119,96 @@ class StreamRecoveryWorker:
         )
 
         logger.info(
-            "Finished stream gap recovery job_id=%s restored_points=%s",
+            "Finished stream timestamp gap recovery job_id=%s restored_points=%s",
             job.job_id,
             len(restored_points),
         )
 
-    def _build_values_with_gap(
+    def _recover_null_values_if_needed(
+        self,
+        sensor_id: str,
+        context: list[MeasurementMessage],
+    ) -> None:
+        null_measurements = [
+            measurement
+            for measurement in context
+            if measurement.value is None
+        ]
+
+        if not null_measurements:
+            return
+
+        # Для восстановления None нужен хотя бы один известный сосед слева/справа.
+        known_values = [
+            measurement
+            for measurement in context
+            if measurement.value is not None
+        ]
+
+        if len(known_values) < 2:
+            logger.info(
+                "Skip null value recovery sensor_id=%s reason=not_enough_known_context null_points=%s known_points=%s",
+                sensor_id,
+                len(null_measurements),
+                len(known_values),
+            )
+            return
+
+        null_start = min(item.measured_at for item in null_measurements)
+        null_end = max(item.measured_at for item in null_measurements)
+
+        logger.info(
+            "Detected stream null value gap sensor_id=%s start=%s end=%s null_points=%s",
+            sensor_id,
+            null_start.isoformat(),
+            null_end.isoformat(),
+            len(null_measurements),
+        )
+
+        values = self._build_values_from_context(context)
+
+        job = RecoveryJobMessage(
+            job_id=f"stream-null-gap-{sensor_id}-{null_start.isoformat()}",
+            sensor_id=sensor_id,
+            start_time=null_start,
+            end_time=null_end,
+            model_name=self.model_name,
+            model_version=self.model_version,
+        )
+
+        restored_points = self.ml_client.recover(job=job, values=values)
+
+        # Оставляем только восстановленные точки для timestamp-ов, где value был None.
+        null_timestamps = {
+            item.measured_at.isoformat()
+            for item in null_measurements
+        }
+
+        restored_null_points = [
+            point
+            for point in restored_points
+            if point["timestamp"] in null_timestamps
+        ]
+
+        self.repo.save_recovered_points(
+            sensor_external_id=sensor_id,
+            points=restored_null_points,
+        )
+
+        logger.info(
+            "Finished stream null value recovery job_id=%s restored_points=%s",
+            job.job_id,
+            len(restored_null_points),
+        )
+
+    def _build_values_with_timestamp_gap(
         self,
         context: list[MeasurementMessage],
-        previous: MeasurementMessage,
         current: MeasurementMessage,
         missing_start,
         missing_end,
     ) -> list[dict]:
-        values = [
-            {
-                "timestamp": item.measured_at.isoformat(),
-                "value": item.value,
-                "is_recovered": False,
-                "metadata": item.metadata,
-            }
-            for item in context
-        ]
+        values = self._build_values_from_context(context)
 
         current_missing_time = missing_start
 
@@ -145,6 +220,7 @@ class StreamRecoveryWorker:
                     "is_recovered": False,
                     "metadata": {
                         "gap_source": "stream_worker",
+                        "gap_type": "timestamp_gap",
                     },
                 }
             )
@@ -160,3 +236,20 @@ class StreamRecoveryWorker:
         )
 
         return sorted(values, key=lambda item: item["timestamp"])
+
+    def _build_values_from_context(
+        self,
+        context: list[MeasurementMessage],
+    ) -> list[dict]:
+        return sorted(
+            [
+                {
+                    "timestamp": item.measured_at.isoformat(),
+                    "value": item.value,
+                    "is_recovered": False,
+                    "metadata": item.metadata,
+                }
+                for item in context
+            ],
+            key=lambda item: item["timestamp"],
+        )
