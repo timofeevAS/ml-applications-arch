@@ -9,6 +9,7 @@ const ReadingsPlot = lazy(() =>
 );
 
 const READINGS_PAGE_SIZE = 100;
+const DEFAULT_RANGE_HOURS = 6;
 
 type Sensor = {
   id: number;
@@ -87,19 +88,30 @@ function getJobStatusLabel(status: string): string {
   return status;
 }
 
+function toDatetimeLocalValue(date: Date): string {
+  const timezoneOffsetMs = date.getTimezoneOffset() * 60 * 1000;
+
+  return new Date(date.getTime() - timezoneOffsetMs)
+    .toISOString()
+    .slice(0, 16);
+}
+
+function getDefaultDateRange() {
+  const to = new Date();
+  const from = new Date(to.getTime() - DEFAULT_RANGE_HOURS * 60 * 60 * 1000);
+
+  return {
+    from: toDatetimeLocalValue(from),
+    to: toDatetimeLocalValue(to),
+  };
+}
+
 function toApiDate(value: string): string {
-  if (!value) {
-    return "";
-  }
-
-  if (value.length === 16) {
-    return `${value}:00Z`;
-  }
-
-  return `${value}Z`;
+  return new Date(value).toISOString();
 }
 
 function App() {
+  const [defaultDateRange] = useState(getDefaultDateRange);
   const [sensors, setSensors] = useState<Sensor[]>([]);
   const [selectedSensorId, setSelectedSensorId] = useState<number | null>(null);
 
@@ -116,8 +128,8 @@ function App() {
 
   const [activeTab, setActiveTab] = useState<ActiveTab>("monitoring");
 
-  const [from, setFrom] = useState("2022-01-01T00:00");
-  const [to, setTo] = useState("2022-01-01T00:10");
+  const [from, setFrom] = useState(defaultDateRange.from);
+  const [to, setTo] = useState(defaultDateRange.to);
 
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [isCreatingJob, setIsCreatingJob] = useState(false);
