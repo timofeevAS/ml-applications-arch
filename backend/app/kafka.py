@@ -2,7 +2,6 @@ import json
 import os
 from typing import Any
 
-
 KAFKA_BOOTSTRAP_SERVERS = os.getenv("KAFKA_BOOTSTRAP_SERVERS", "localhost:9092")
 RECOVERY_JOBS_TOPIC = os.getenv("RECOVERY_KAFKA_TOPIC", "recovery-jobs")
 
