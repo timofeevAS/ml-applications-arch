@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import type { UIEvent } from "react";
 import "./App.css";
 
@@ -9,7 +9,9 @@ const ReadingsPlot = lazy(() =>
 );
 
 const READINGS_PAGE_SIZE = 100;
-const DEFAULT_RANGE_HOURS = 6;
+const DEFAULT_RANGE_HOURS = 24;
+const REALTIME_LOOKAHEAD_HOURS = 12;
+const REALTIME_REFRESH_MS = 1000;
 
 type Sensor = {
   id: number;
@@ -96,9 +98,12 @@ function toDatetimeLocalValue(date: Date): string {
     .slice(0, 16);
 }
 
-function getDefaultDateRange() {
-  const to = new Date();
-  const from = new Date(to.getTime() - DEFAULT_RANGE_HOURS * 60 * 60 * 1000);
+function getRollingDateRange() {
+  const now = new Date();
+  const to = new Date(
+    now.getTime() + REALTIME_LOOKAHEAD_HOURS * 60 * 60 * 1000
+  );
+  const from = new Date(now.getTime() - DEFAULT_RANGE_HOURS * 60 * 60 * 1000);
 
   return {
     from: toDatetimeLocalValue(from),
@@ -111,7 +116,6 @@ function toApiDate(value: string): string {
 }
 
 function App() {
-  const [defaultDateRange] = useState(getDefaultDateRange);
   const [sensors, setSensors] = useState<Sensor[]>([]);
   const [selectedSensorId, setSelectedSensorId] = useState<number | null>(null);
 
@@ -128,8 +132,9 @@ function App() {
 
   const [activeTab, setActiveTab] = useState<ActiveTab>("monitoring");
 
-  const [from, setFrom] = useState(defaultDateRange.from);
-  const [to, setTo] = useState(defaultDateRange.to);
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
+  const [isRealtimeMode, setIsRealtimeMode] = useState(true);
 
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [isCreatingJob, setIsCreatingJob] = useState(false);
@@ -167,51 +172,66 @@ function App() {
       });
   }, []);
 
-  async function loadSensorData(sensorId: number) {
-    setIsLoadingData(true);
-    setDataError("");
-
-    const params = new URLSearchParams();
-
-    if (from) {
-      params.set("from", toApiDate(from));
-    }
-
-    if (to) {
-      params.set("to", toApiDate(to));
-    }
-
-    const query = params.toString();
-    const readingsUrl = query
-      ? `/api/sensors/${sensorId}/readings?${query}`
-      : `/api/sensors/${sensorId}/readings`;
-
-    try {
-      const readingsResponse = await fetch(readingsUrl);
-
-      if (!readingsResponse.ok) {
-        throw new Error("Failed to load readings");
+  const loadSensorData = useCallback(
+    async (
+      sensorId: number,
+      range: { from: string; to: string },
+      options: { silent?: boolean } = {}
+    ) => {
+      if (!options.silent) {
+        setIsLoadingData(true);
       }
 
-      const readingsData: Reading[] = await readingsResponse.json();
-      setReadings(readingsData);
+      setDataError("");
 
-      const summaryResponse = await fetch(`/api/sensors/${sensorId}/summary`);
+      const params = new URLSearchParams();
 
-      if (summaryResponse.ok) {
-        const summaryData: Summary = await summaryResponse.json();
-        setSummary(summaryData);
-      } else {
+      if (range.from) {
+        params.set("from", toApiDate(range.from));
+      }
+
+      if (range.to) {
+        params.set("to", toApiDate(range.to));
+      }
+
+      const query = params.toString();
+      const readingsUrl = query
+        ? `/api/sensors/${sensorId}/readings?${query}`
+        : `/api/sensors/${sensorId}/readings`;
+      const summaryUrl = query
+        ? `/api/sensors/${sensorId}/summary?${query}`
+        : `/api/sensors/${sensorId}/summary`;
+
+      try {
+        const readingsResponse = await fetch(readingsUrl);
+
+        if (!readingsResponse.ok) {
+          throw new Error("Failed to load readings");
+        }
+
+        const readingsData: Reading[] = await readingsResponse.json();
+        setReadings(readingsData);
+
+        const summaryResponse = await fetch(summaryUrl);
+
+        if (summaryResponse.ok) {
+          const summaryData: Summary = await summaryResponse.json();
+          setSummary(summaryData);
+        } else {
+          setSummary(null);
+        }
+      } catch {
+        setDataError("Не удалось загрузить измерения датчика");
+        setReadings([]);
         setSummary(null);
+      } finally {
+        if (!options.silent) {
+          setIsLoadingData(false);
+        }
       }
-    } catch {
-      setDataError("Не удалось загрузить измерения датчика");
-      setReadings([]);
-      setSummary(null);
-    } finally {
-      setIsLoadingData(false);
-    }
-  }
+    },
+    []
+  );
 
   async function loadRecoveryJobs() {
     setIsLoadingJobs(true);
@@ -347,14 +367,34 @@ function App() {
       return;
     }
 
+    if (isRealtimeMode) {
+      loadSensorData(selectedSensorId, getRollingDateRange());
+
+      const intervalId = window.setInterval(() => {
+        loadSensorData(selectedSensorId, getRollingDateRange(), {
+          silent: true,
+        });
+      }, REALTIME_REFRESH_MS);
+
+      return () => {
+        window.clearInterval(intervalId);
+      };
+    }
+
+    if (from === "" || to === "") {
+      setReadings([]);
+      setSummary(null);
+      return;
+    }
+
     const timeoutId = window.setTimeout(() => {
-      loadSensorData(selectedSensorId);
+      loadSensorData(selectedSensorId, { from, to });
     }, 400);
 
     return () => {
       window.clearTimeout(timeoutId);
     };
-  }, [selectedSensorId, from, to]);
+  }, [from, isRealtimeMode, loadSensorData, selectedSensorId, to]);
 
   useEffect(() => {
     if (recoveryJob === null) {
@@ -400,6 +440,7 @@ function App() {
     readings.filter((reading) => reading.value === null).length;
   const visibleReadings = readings.slice(0, visibleReadingsCount);
   const hasMoreReadings = visibleReadingsCount < readings.length;
+  const isRangeIncomplete = !isRealtimeMode && (from === "" || to === "");
 
   function loadMoreReadings() {
     setVisibleReadingsCount((currentCount) =>
@@ -419,6 +460,23 @@ function App() {
     if (remainingScroll < 120) {
       loadMoreReadings();
     }
+  }
+
+  function handleFromChange(value: string) {
+    setFrom(value);
+    setIsRealtimeMode(false);
+  }
+
+  function handleToChange(value: string) {
+    setTo(value);
+    setIsRealtimeMode(false);
+  }
+
+  function resetToRealtimeMode() {
+    setFrom("");
+    setTo("");
+    setDataError("");
+    setIsRealtimeMode(true);
   }
 
   return (
@@ -481,12 +539,30 @@ function App() {
               )}
 
               <div className="filters-block">
+                <div className="mode-status">
+                  <span
+                    className={
+                      isRealtimeMode
+                        ? "mode-indicator realtime"
+                        : "mode-indicator range"
+                    }
+                  >
+                    {isRealtimeMode ? "real-time" : "период"}
+                  </span>
+
+                  <span className="mode-status-text">
+                    {isRealtimeMode
+                      ? "обновление раз в 1 сек."
+                      : "ручной диапазон"}
+                  </span>
+                </div>
+
                 <label className="field">
                   С
                   <input
                     type="datetime-local"
                     value={from}
-                    onChange={(event) => setFrom(event.target.value)}
+                    onChange={(event) => handleFromChange(event.target.value)}
                   />
                 </label>
 
@@ -495,9 +571,18 @@ function App() {
                   <input
                     type="datetime-local"
                     value={to}
-                    onChange={(event) => setTo(event.target.value)}
+                    onChange={(event) => handleToChange(event.target.value)}
                   />
                 </label>
+
+                <button
+                  className="reset-realtime-button"
+                  type="button"
+                  disabled={isRealtimeMode}
+                  onClick={resetToRealtimeMode}
+                >
+                  Вернуться к real-time
+                </button>
               </div>
 
               {isLoadingSensors && (
@@ -520,7 +605,12 @@ function App() {
                 <span className="legend-item missing">пропуск</span>
               </div>
 
-              {readings.length === 0 ? (
+              {isRangeIncomplete ? (
+                <p className="muted">
+                  Укажите начало и конец периода, чтобы загрузить исторические
+                  данные.
+                </p>
+              ) : readings.length === 0 ? (
                 <p className="muted">
                   Нет данных для выбранного датчика и периода.
                 </p>
