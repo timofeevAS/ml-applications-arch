@@ -1,6 +1,11 @@
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import "./App.css";
-import { ReadingsPlot } from "./ReadingsPlot";
+
+const ReadingsPlot = lazy(() =>
+  import("./ReadingsPlot").then((module) => ({
+    default: module.ReadingsPlot,
+  }))
+);
 
 type Sensor = {
   id: number;
@@ -478,7 +483,15 @@ function App() {
                 </p>
               ) : (
                 <div className="line-chart-wrapper">
-                  <ReadingsPlot readings={readings} />
+                  <Suspense
+                    fallback={
+                      <div className="line-chart-loading">
+                        Загрузка графика...
+                      </div>
+                    }
+                  >
+                    <ReadingsPlot readings={readings} />
+                  </Suspense>
                 </div>
               )}
             </section>
