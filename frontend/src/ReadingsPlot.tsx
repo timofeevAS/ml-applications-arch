@@ -50,7 +50,7 @@ const config: Partial<Config> = {
 export function ReadingsPlot({ readings }: ReadingsPlotProps) {
   const plotRef = useRef<HTMLDivElement | null>(null);
 
-  const traces = useMemo<Data[]>(() => {
+  const { traces, plotLayout } = useMemo(() => {
     const recoveredReadings = readings.filter((reading) => reading.is_recovered);
     const missingReadings = readings.filter((reading) => reading.value === null);
     const validValues = readings
@@ -59,54 +59,68 @@ export function ReadingsPlot({ readings }: ReadingsPlotProps) {
     const missingMarkerY =
       validValues.length > 0 ? Math.min(...validValues) : 0;
 
-    return [
-      {
-        x: readings.map((reading) => reading.timestamp),
-        y: readings.map((reading) => reading.value),
-        type: "scatter",
-        mode: "lines",
-        name: "значения",
-        connectgaps: false,
-        line: {
-          color: "#8a4f35",
-          width: 2,
-        },
-        hovertemplate: "%{x}<br>%{y}<extra></extra>",
-      },
-      {
-        x: recoveredReadings.map((reading) => reading.timestamp),
-        y: recoveredReadings.map((reading) => reading.value),
-        type: "scatter",
-        mode: "markers",
-        name: "восстановлено",
-        marker: {
-          color: "#8e9a84",
+    return {
+      traces: [
+        {
+          x: readings.map((reading) => reading.timestamp),
+          y: readings.map((reading) => reading.value),
+          type: "scatter",
+          mode: "lines",
+          name: "значения",
+          connectgaps: false,
           line: {
-            color: "#fffcf8",
+            color: "#8a4f35",
             width: 2,
           },
-          size: 9,
+          hovertemplate: "%{x}<br>%{y}<extra></extra>",
         },
-        hovertemplate: "%{x}<br>%{y}<extra></extra>",
-      },
-      {
-        x: missingReadings.map((reading) => reading.timestamp),
-        y: missingReadings.map(() => missingMarkerY),
-        type: "scatter",
-        mode: "markers",
-        name: "пропуск",
-        marker: {
-          color: "#e4572e",
-          line: {
-            color: "#fffcf8",
-            width: 2,
+        {
+          x: recoveredReadings.map((reading) => reading.timestamp),
+          y: recoveredReadings.map((reading) => reading.value),
+          type: "scatter",
+          mode: "markers",
+          name: "восстановлено",
+          marker: {
+            color: "rgba(110, 128, 95, 0.72)",
+            line: {
+              color: "#fffcf8",
+              width: 1,
+            },
+            size: 6,
           },
-          size: 9,
-          symbol: "circle-open",
+          hovertemplate: "%{x}<br>%{y}<br>восстановлено<extra></extra>",
         },
-        hovertemplate: "%{x}<br>пропуск<extra></extra>",
-      },
-    ];
+        {
+          x: missingReadings.map((reading) => reading.timestamp),
+          y: missingReadings.map(() => missingMarkerY),
+          type: "scatter",
+          mode: "markers",
+          name: "пропуск",
+          marker: {
+            color: "rgba(228, 87, 46, 0)",
+            size: 12,
+          },
+          hovertemplate: "%{x}<br>пропуск<extra></extra>",
+        },
+      ] as Data[],
+      plotLayout: {
+        ...layout,
+        shapes: missingReadings.map((reading) => ({
+          type: "line",
+          xref: "x",
+          yref: "paper",
+          x0: reading.timestamp,
+          x1: reading.timestamp,
+          y0: 0,
+          y1: 1,
+          line: {
+            color: "rgba(228, 87, 46, 0.1)",
+            width: 1,
+          },
+          layer: "below",
+        })),
+      } as Partial<Layout>,
+    };
   }, [readings]);
 
   useEffect(() => {
@@ -114,14 +128,14 @@ export function ReadingsPlot({ readings }: ReadingsPlotProps) {
       return;
     }
 
-    Plotly.react(plotRef.current, traces, layout, config);
+    Plotly.react(plotRef.current, traces, plotLayout, config);
 
     return () => {
       if (plotRef.current !== null) {
         Plotly.purge(plotRef.current);
       }
     };
-  }, [traces]);
+  }, [plotLayout, traces]);
 
   return <div className="line-chart-plot" ref={plotRef} />;
 }
