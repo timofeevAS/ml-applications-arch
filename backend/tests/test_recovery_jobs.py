@@ -1,4 +1,5 @@
 from app.database import get_connection
+from app.api import recovery_jobs
 from app.main import app
 from fastapi.testclient import TestClient
 
@@ -91,7 +92,18 @@ def override_get_connection():
     return FakeConnection()
 
 
-def test_create_recovery_job():
+def test_create_recovery_job(monkeypatch):
+    published_jobs = []
+
+    def fake_publish_recovery_job(job):
+        published_jobs.append(job)
+
+    monkeypatch.setattr(
+        recovery_jobs,
+        "publish_recovery_job",
+        fake_publish_recovery_job,
+    )
+
     app.dependency_overrides[get_connection] = override_get_connection
 
     try:
@@ -116,6 +128,13 @@ def test_create_recovery_job():
         assert data["status"] == "created"
         assert data["result_file"] is None
         assert data["input_file"].endswith(".csv")
+        assert published_jobs == [
+            {
+                "job_id": 1,
+                "sensor_id": 2,
+                "input_file": "../storage/recovery_jobs/input/test.csv",
+            }
+        ]
 
     finally:
         app.dependency_overrides.clear()
