@@ -54,9 +54,9 @@ python -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 
 Проверить, установлен ли Node.js:
 
-```node -v
-npm -v
-```
+```node -v```
+
+```npm -v```
 
 Если команды не находятся, на Windows можно установить Node.js LTS через winget:
 
