@@ -46,7 +46,7 @@ class MLInferenceClient:
             {
                 "timestamp": point["timestamp"],
                 "value": point["value"],
-                "is_recovered": True,
+                "is_recovered": point["is_recovered"],
                 "metadata": {
                     "job_id": job.job_id,
                     "model_name": job.model_name,

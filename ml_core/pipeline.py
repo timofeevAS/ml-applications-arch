@@ -34,10 +34,38 @@ class RecoveryPipeline:
         - возврат восстановленных точек.
         """
 
+        if start_time and end_time:
+            result: list[dict[str, Any]] = []
+
+            for point in values:
+                point_value = point.get("value")
+                is_recovered = point_value is None
+                
+                if point_value is not None:
+                    pass
+
+                recovered_point = {
+                    **point,
+                    "value": 0 if is_recovered else point_value,
+                    "is_recovered": is_recovered,
+                    "metadata": {
+                        **point.get("metadata", {}),
+                        "sensor_id": sensor_id,
+                        "model_name": model_name,
+                        "model_version": model_version,
+                        "pipeline_mode": "stub",
+                        **(metadata or {}),
+                    },
+                }
+
+                result.append(recovered_point)
+                
+            return result
+        
         return [
             {
                 "timestamp": start_time.isoformat(),
-                "value": 0.0,
+                "value": 0,
                 "metadata": {
                     "sensor_id": sensor_id,
                     "model_name": model_name,

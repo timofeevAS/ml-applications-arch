@@ -5,8 +5,9 @@ import logging
 import psycopg
 from pydantic import ValidationError
 
-from core.consumer import build_recovery_consumer, handle_recovery_job
+from core.consumer import build_recovery_consumer
 from core.ml_client import MLInferenceClient
+from core.models import BatchRecoveryJobMessage
 from core.repo import MeasurementsRepo
 from core.settings import settings
 from workers.batch_worker import BatchRecoveryWorker
@@ -51,7 +52,17 @@ def main() -> None:
                 )
 
                 try:
-                    handle_recovery_job(worker, message.value)
+                    logger.info(
+                        "Parsing batch recovery job payload_size=%s bytes",
+                        len(message.value),
+                    )
+                    job = BatchRecoveryJobMessage.from_json(message.value)
+                    logger.info(
+                        "Parsed batch recovery job job_id=%s sensor_id=%s",
+                        job.job_id,
+                        job.sensor_id,
+                    )
+                    worker.handle(job)
 
                 except (ValueError, ValidationError) as exc:
                     logger.warning(
