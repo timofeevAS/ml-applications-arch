@@ -579,6 +579,22 @@ td {
   text-decoration: underline;
 }
 
+.table-link-button {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--accent);
+  cursor: pointer;
+  font: inherit;
+  font-weight: 800;
+  text-align: left;
+}
+
+.table-link-button:hover {
+  color: var(--accent-hover);
+  text-decoration: underline;
+}
+
 .job-status {
   display: inline-block;
   padding: 6px 11px;
@@ -605,6 +621,73 @@ td {
 .job-status.error {
   background: rgba(177, 61, 45, 0.14);
   color: #b13d2d;
+}
+
+.warning {
+  margin: 0;
+  padding: 14px 16px;
+  border: 1px solid rgba(184, 92, 56, 0.28);
+  border-radius: 12px;
+  background: rgba(184, 92, 56, 0.1);
+  color: var(--accent);
+  font-weight: 800;
+}
+
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 28px;
+  background: rgba(74, 43, 30, 0.28);
+  box-sizing: border-box;
+}
+
+.result-preview-modal {
+  width: min(1040px, 100%);
+  max-height: min(780px, 100%);
+  overflow: auto;
+  padding: 26px;
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  background: var(--panel-bg);
+  box-shadow: 0 24px 70px rgba(74, 43, 30, 0.25);
+  box-sizing: border-box;
+}
+
+.modal-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 18px;
+  margin-bottom: 18px;
+}
+
+.modal-header h3 {
+  margin: 0 0 6px;
+}
+
+.modal-header .muted {
+  margin: 0;
+}
+
+.modal-close-button {
+  width: 34px;
+  height: 34px;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  background: var(--panel-bg);
+  color: var(--text-main);
+  cursor: pointer;
+  font-size: 18px;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.modal-close-button:hover {
+  background: #f7efe7;
 }
 
 @media (max-width: 980px) {

@@ -12,6 +12,10 @@ const READINGS_PAGE_SIZE = 100;
 const DEFAULT_RANGE_HOURS = 24;
 const REALTIME_LOOKAHEAD_HOURS = 12;
 const REALTIME_REFRESH_MS = 1000;
+const RESULT_TIMESTAMP_COLUMNS = ["measured_time", "timestamp", "measured_at"];
+const RESULT_VALUE_COLUMNS = ["vehicle_count_last_hour", "value"];
+const RESULT_PREVIEW_MAX_BYTES = 1024 * 1024 * 1024;
+const RESULT_PREVIEW_MAX_POINTS = 5000;
 
 type Sensor = {
   id: number;
@@ -98,6 +102,111 @@ function getFileName(filePath: string | null): string {
   return filePath.split(/[\\/]/).pop() ?? filePath;
 }
 
+function parseCsvRows(csvText: string): Record<string, string>[] {
+  const rows: string[][] = [];
+  let currentRow: string[] = [];
+  let currentValue = "";
+  let isQuoted = false;
+
+  for (let index = 0; index < csvText.length; index += 1) {
+    const character = csvText[index];
+    const nextCharacter = csvText[index + 1];
+
+    if (character === '"' && isQuoted && nextCharacter === '"') {
+      currentValue += '"';
+      index += 1;
+      continue;
+    }
+
+    if (character === '"') {
+      isQuoted = !isQuoted;
+      continue;
+    }
+
+    if (character === "," && !isQuoted) {
+      currentRow.push(currentValue);
+      currentValue = "";
+      continue;
+    }
+
+    if ((character === "\n" || character === "\r") && !isQuoted) {
+      if (character === "\r" && nextCharacter === "\n") {
+        index += 1;
+      }
+
+      currentRow.push(currentValue);
+      rows.push(currentRow);
+      currentRow = [];
+      currentValue = "";
+      continue;
+    }
+
+    currentValue += character;
+  }
+
+  if (currentValue !== "" || currentRow.length > 0) {
+    currentRow.push(currentValue);
+    rows.push(currentRow);
+  }
+
+  const [headers, ...dataRows] = rows.filter((row) =>
+    row.some((value) => value.trim() !== "")
+  );
+
+  if (headers === undefined) {
+    return [];
+  }
+
+  return dataRows.map((row) =>
+    Object.fromEntries(
+      headers.map((header, index) => [header, row[index] ?? ""])
+    )
+  );
+}
+
+function findResultColumn(
+  row: Record<string, string>,
+  candidates: string[]
+): string | null {
+  return candidates.find((column) => column in row) ?? null;
+}
+
+function parseResultReadings(csvText: string): Reading[] {
+  const rows = parseCsvRows(csvText);
+  const firstRow = rows[0];
+
+  if (firstRow === undefined) {
+    return [];
+  }
+
+  const timestampColumn = findResultColumn(firstRow, RESULT_TIMESTAMP_COLUMNS);
+  const valueColumn = findResultColumn(firstRow, RESULT_VALUE_COLUMNS);
+
+  if (timestampColumn === null || valueColumn === null) {
+    return [];
+  }
+
+  return rows
+    .map((row) => {
+      const timestamp = row[timestampColumn]?.trim();
+      const rawValue = row[valueColumn]?.trim();
+      const isRecovered = row.is_recovered?.toLowerCase() === "true";
+
+      if (!timestamp) {
+        return null;
+      }
+
+      return {
+        timestamp,
+        value: rawValue ? Number(rawValue) : null,
+        is_recovered: isRecovered,
+        metadata: {},
+      };
+    })
+    .filter((reading): reading is Reading => reading !== null)
+    .filter((reading) => reading.value === null || Number.isFinite(reading.value));
+}
+
 function toDatetimeLocalValue(date: Date): string {
   const timezoneOffsetMs = date.getTimezoneOffset() * 60 * 1000;
 
@@ -155,6 +264,12 @@ function App() {
   const [isLoadingJobs, setIsLoadingJobs] = useState(false);
   const [jobsError, setJobsError] = useState("");
   const [jobsStatusFilter, setJobsStatusFilter] = useState("");
+  const [previewJob, setPreviewJob] = useState<RecoveryJobResponse | null>(
+    null
+  );
+  const [previewReadings, setPreviewReadings] = useState<Reading[]>([]);
+  const [isLoadingPreview, setIsLoadingPreview] = useState(false);
+  const [previewError, setPreviewError] = useState("");
 
   useEffect(() => {
     fetch("/api/sensors")
@@ -368,6 +483,55 @@ function App() {
     } catch {
       setRecoveryJobError("Не удалось скачать результат");
     }
+  }
+
+  async function openResultPreview(job: RecoveryJobResponse) {
+    setPreviewJob(job);
+    setPreviewReadings([]);
+    setPreviewError("");
+    setIsLoadingPreview(true);
+
+    try {
+      const response = await fetch(`/api/recovery-jobs/${job.job_id}/result`);
+
+      if (!response.ok) {
+        throw new Error("Failed to load result preview");
+      }
+
+      const csvText = await response.text();
+
+      if (csvText.length > RESULT_PREVIEW_MAX_BYTES) {
+        setPreviewError(
+          "Файл результата слишком большой для предпросмотра. Скачайте CSV и откройте его отдельно."
+        );
+        return;
+      }
+
+      const parsedReadings = parseResultReadings(csvText);
+
+      if (parsedReadings.length === 0) {
+        throw new Error("Result CSV has no readable readings");
+      }
+
+      if (parsedReadings.length > RESULT_PREVIEW_MAX_POINTS) {
+        setPreviewError(
+          `В результате ${parsedReadings.length} точек. Для предпросмотра в браузере лимит ${RESULT_PREVIEW_MAX_POINTS}; скачайте CSV и откройте его отдельно.`
+        );
+        return;
+      }
+
+      setPreviewReadings(parsedReadings);
+    } catch {
+      setPreviewError("Не удалось построить график результата");
+    } finally {
+      setIsLoadingPreview(false);
+    }
+  }
+
+  function closeResultPreview() {
+    setPreviewJob(null);
+    setPreviewReadings([]);
+    setPreviewError("");
   }
 
   useEffect(() => {
@@ -850,6 +1014,7 @@ function App() {
                       <th>Статус</th>
                       <th>Input file</th>
                       <th>Result file</th>
+                      <th>Посмотреть результат</th>
                     </tr>
                   </thead>
 
@@ -883,6 +1048,20 @@ function App() {
                             <span className="file-name muted">—</span>
                           )}
                         </td>
+                        <td>
+                          {job.status === "done" &&
+                          job.result_file !== null ? (
+                            <button
+                              className="table-link-button"
+                              type="button"
+                              onClick={() => openResultPreview(job)}
+                            >
+                              Открыть график
+                            </button>
+                          ) : (
+                            <span className="file-name muted">—</span>
+                          )}
+                        </td>
                       </tr>
                     ))}
                   </tbody>
@@ -890,6 +1069,62 @@ function App() {
               </div>
             )}
           </div>
+
+          {previewJob !== null && (
+            <div
+              className="modal-backdrop"
+              role="presentation"
+              onMouseDown={closeResultPreview}
+            >
+              <div
+                className="result-preview-modal"
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="result-preview-title"
+                onMouseDown={(event) => event.stopPropagation()}
+              >
+                <div className="modal-header">
+                  <div>
+                    <h3 id="result-preview-title">Результат восстановления</h3>
+                    <p className="muted">
+                      Задача #{previewJob.job_id}, датчик {previewJob.sensor_id}
+                    </p>
+                  </div>
+
+                  <button
+                    className="modal-close-button"
+                    type="button"
+                    aria-label="Закрыть"
+                    onClick={closeResultPreview}
+                  >
+                    x
+                  </button>
+                </div>
+
+                {isLoadingPreview && (
+                  <div className="line-chart-loading">Загрузка графика...</div>
+                )}
+
+                {previewError && <p className="warning">{previewError}</p>}
+
+                {!isLoadingPreview &&
+                  !previewError &&
+                  previewReadings.length > 0 && (
+                    <div className="line-chart-wrapper">
+                      <Suspense
+                        fallback={
+                          <div className="line-chart-loading">
+                            Загрузка графика...
+                          </div>
+                        }
+                      >
+                        <ReadingsPlot readings={previewReadings} />
+                      </Suspense>
+                    </div>
+                  )}
+              </div>
+            </div>
+          )}
         </section>
       )}
     </main>
