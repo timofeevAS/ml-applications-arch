@@ -14,7 +14,7 @@ const REALTIME_LOOKAHEAD_HOURS = 12;
 const REALTIME_REFRESH_MS = 1000;
 const RESULT_TIMESTAMP_COLUMNS = ["measured_time", "timestamp", "measured_at"];
 const RESULT_VALUE_COLUMNS = ["vehicle_count_last_hour", "value"];
-const RESULT_PREVIEW_MAX_BYTES = 1024 * 1024 * 1024;
+const RESULT_PREVIEW_MAX_BYTES = 5 * 1024 * 1024;
 const RESULT_PREVIEW_MAX_POINTS = 5000;
 
 type Sensor = {
