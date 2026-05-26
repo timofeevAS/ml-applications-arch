@@ -427,8 +427,8 @@ td {
 }
 
 .status.recovered {
-  background: rgba(142, 154, 132, 0.22);
-  color: var(--sage-hover);
+  background: rgba(184, 92, 56, 0.18);
+  color: var(--accent);
 }
 
 .batch-form {
