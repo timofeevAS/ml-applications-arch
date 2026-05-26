@@ -604,13 +604,13 @@ td {
 }
 
 .job-status.created {
-  background: rgba(199, 134, 82, 0.18);
-  color: var(--accent);
+  background: rgba(122, 100, 88, 0.16);
+  color: var(--text-muted);
 }
 
 .job-status.progress {
-  background: rgba(142, 154, 132, 0.2);
-  color: var(--sage-hover);
+  background: rgba(58, 123, 179, 0.16);
+  color: #2f6f9f;
 }
 
 .job-status.done {
@@ -619,7 +619,7 @@ td {
 }
 
 .job-status.error {
-  background: rgba(177, 61, 45, 0.14);
+  background: rgba(177, 61, 45, 0.16);
   color: #b13d2d;
 }
 
