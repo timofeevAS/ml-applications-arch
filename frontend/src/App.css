@@ -309,10 +309,10 @@ input[type="file"]::file-selector-button:hover {
 }
 
 .legend-item.missing::before {
-  width: 2px;
+  width: 3px;
   height: 16px;
   border-radius: 999px;
-  background: rgba(228, 87, 46, 0.55);
+  background: rgba(228, 73, 46, 0.45);
 }
 
 .line-chart-wrapper {

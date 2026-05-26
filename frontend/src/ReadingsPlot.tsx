@@ -114,8 +114,8 @@ export function ReadingsPlot({ readings }: ReadingsPlotProps) {
           y0: 0,
           y1: 1,
           line: {
-            color: "rgba(228, 87, 46, 0.1)",
-            width: 1,
+            color: "rgba(228, 73, 46, 0.45)",
+            width: 3,
           },
           layer: "below",
         })),
