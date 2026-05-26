@@ -551,6 +551,34 @@ td {
   overflow-x: auto;
 }
 
+.file-name {
+  display: inline-block;
+  max-width: 260px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+
+.input-file-name {
+  display: inline-block;
+  min-width: 280px;
+  max-width: 520px;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.file-download-link {
+  color: var(--accent);
+  font-weight: 800;
+  text-decoration: none;
+}
+
+.file-download-link:hover {
+  color: var(--accent-hover);
+  text-decoration: underline;
+}
+
 .job-status {
   display: inline-block;
   padding: 6px 11px;

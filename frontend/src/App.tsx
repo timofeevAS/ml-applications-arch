@@ -39,7 +39,7 @@ type RecoveryJobResponse = {
   job_id: number;
   sensor_id: number;
   status: string;
-  input_file: string;
+  input_file: string | null;
   result_file: string | null;
 };
 
@@ -88,6 +88,14 @@ function getJobStatusLabel(status: string): string {
   }
 
   return status;
+}
+
+function getFileName(filePath: string | null): string {
+  if (filePath === null) {
+    return "—";
+  }
+
+  return filePath.split(/[\\/]/).pop() ?? filePath;
 }
 
 function toDatetimeLocalValue(date: Date): string {
@@ -855,8 +863,26 @@ function App() {
                             {getJobStatusLabel(job.status)}
                           </span>
                         </td>
-                        <td>{job.input_file}</td>
-                        <td>{job.result_file ?? "—"}</td>
+                        <td>
+                          <span className="input-file-name">
+                            {job.input_file ?? "—"}
+                          </span>
+                        </td>
+                        <td>
+                          {job.status === "done" &&
+                          job.result_file !== null ? (
+                            <a
+                              className="file-download-link"
+                              href={`/api/recovery-jobs/${job.job_id}/result`}
+                              download
+                              title={job.result_file}
+                            >
+                              Скачать
+                            </a>
+                          ) : (
+                            <span className="file-name muted">—</span>
+                          )}
+                        </td>
                       </tr>
                     ))}
                   </tbody>
