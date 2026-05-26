@@ -13,3 +13,10 @@ npm run build
 
 Then start the backend as usual. FastAPI serves the built SPA from `frontend/dist`,
 while API routes stay under `/api`.
+
+
+
+## CURRENT REAL TODO...
+
+1) If batch worker dead and alive in future it will not mark job as failed :(
+    2) Backend use kafka directly - not good
