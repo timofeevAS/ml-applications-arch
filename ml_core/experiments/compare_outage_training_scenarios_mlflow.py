@@ -40,13 +40,17 @@ ORDER_COLUMN = "id"
 OUTAGE_START = "2022-06-26 22:33:22+00"
 OUTAGE_END = "2022-09-27 14:59:29+00"
 
-# Последний 1 млн строк каждого сценария используется для проверки.
+# Последние TEST_ROWS строк каждого сценария используются для проверки.
 # Остальные строки сценария используются для обучения.
-TEST_ROWS = 1_000_000
+#
+# Для быстрого запуска можно поставить 200_000.
+# Для финального запуска можно вернуть 1_000_000.
+TEST_ROWS = 200_000
 
 # None = брать все доступные строки.
-# Для быстрого тестового запуска можно поставить, например, 3_000_000.
-RAW_ROWS: int | None = None
+# Для быстрого запуска лучше ограничить, например 3_000_000.
+# Для финального запуска можно поставить None или 10_000_000.
+RAW_ROWS: int | None = 3_000_000
 
 RANDOM_STATE = 42
 
@@ -60,9 +64,31 @@ MODEL_PARAMS = {
     "random_state": RANDOM_STATE,
 }
 
-# Если шаг данных 1 секунда, то это 1, 2 и 3 часа.
-GAP_LENGTHS = [3600, 7200, 10800]
-GAPS_PER_LENGTH = 5
+# Если шаг данных 1 секунда:
+# 600   = 10 минут
+# 1200  = 20 минут
+# 1800  = 30 минут
+# 3600  = 1 час
+# 7200  = 2 часа
+# 10800 = 3 часа
+#
+# Коротких пропусков больше, длинных меньше.
+# Все искусственные пропуски будут выбраны так, чтобы они НЕ пересекались.
+GAP_CONFIG = {
+    600: 6,
+    1200: 5,
+    1800: 4,
+    3600: 3,
+    7200: 2,
+    10800: 1,
+}
+
+GAP_LENGTHS = list(GAP_CONFIG.keys())
+
+# Минимальный зазор между искусственными пропусками.
+# 0 означает: достаточно, чтобы пропуски просто не пересекались.
+# Можно поставить, например, 60, чтобы между ними была хотя бы 1 минута.
+GAP_MIN_DISTANCE_ROWS = 0
 
 MLFLOW_TRACKING_URI = "http://127.0.0.1:5000"
 MLFLOW_EXPERIMENT_NAME = "traffic-gap-recovery"
@@ -129,23 +155,42 @@ def run_query(query: str, params: dict | None = None) -> pd.DataFrame:
 
 
 def load_scenario_data(scenario: Scenario) -> pd.DataFrame:
-    limit_sql = "" if RAW_ROWS is None else f"LIMIT {RAW_ROWS}"
+    """
+    Загружает данные сценария.
+
+    Если RAW_ROWS is None, берутся все строки сценария.
+
+    Если RAW_ROWS задан, берутся последние RAW_ROWS строк сценария,
+    а затем они сортируются обратно по времени по возрастанию.
+    Это удобно для ускоренного эксперимента: мы проверяем качество
+    на недавнем участке, а не на самом начале истории.
+    """
+    if RAW_ROWS is None:
+        limit_sql = ""
+        order_sql = f"ORDER BY {TIME_COLUMN}, {ORDER_COLUMN}"
+    else:
+        limit_sql = f"LIMIT {RAW_ROWS}"
+        order_sql = f"ORDER BY {TIME_COLUMN} DESC, {ORDER_COLUMN} DESC"
 
     query = f"""
         SELECT
             {TIME_COLUMN},
             AVG({TARGET_COLUMN}) AS {TARGET_COLUMN}
         FROM (
-            SELECT
-                {TIME_COLUMN},
-                {TARGET_COLUMN},
-                {ORDER_COLUMN}
-            FROM {TABLE_NAME}
-            WHERE {TIME_COLUMN} IS NOT NULL
-              AND {TARGET_COLUMN} IS NOT NULL
-              AND {scenario.where_sql}
+            SELECT *
+            FROM (
+                SELECT
+                    {TIME_COLUMN},
+                    {TARGET_COLUMN},
+                    {ORDER_COLUMN}
+                FROM {TABLE_NAME}
+                WHERE {TIME_COLUMN} IS NOT NULL
+                  AND {TARGET_COLUMN} IS NOT NULL
+                  AND {scenario.where_sql}
+                {order_sql}
+                {limit_sql}
+            ) limited_data
             ORDER BY {TIME_COLUMN}, {ORDER_COLUMN}
-            {limit_sql}
         ) source_data
         GROUP BY {TIME_COLUMN}
         ORDER BY {TIME_COLUMN};
@@ -242,31 +287,183 @@ def train_model(train_data: TimeSeriesInput) -> tuple[InferenceService, object]:
     return InferenceService(trained_model), trained_model
 
 
-def choose_gap_starts(test_rows: int, gap_length: int) -> list[int]:
-    min_start = 1
-    max_start = test_rows - gap_length - 1
+def intervals_overlap(
+    left_start: int,
+    left_end: int,
+    right_start: int,
+    right_end: int,
+    min_distance: int = 0,
+) -> bool:
+    """
+    Проверяет пересечение двух интервалов [start, end).
 
-    if max_start <= min_start:
-        return []
-
-    starts = np.linspace(
-        min_start,
-        max_start,
-        num=GAPS_PER_LENGTH,
-        dtype=int,
+    min_distance добавляет защитный зазор:
+    если min_distance=60, то интервалы должны быть разделены хотя бы 60 строками.
+    """
+    return not (
+        left_end + min_distance <= right_start
+        or right_end + min_distance <= left_start
     )
 
-    return sorted(set(starts.tolist()))
+
+def candidate_overlaps_existing_intervals(
+    candidate_start: int,
+    candidate_end: int,
+    existing_intervals: list[tuple[int, int]],
+    min_distance: int = 0,
+) -> bool:
+    for existing_start, existing_end in existing_intervals:
+        if intervals_overlap(
+            left_start=candidate_start,
+            left_end=candidate_end,
+            right_start=existing_start,
+            right_end=existing_end,
+            min_distance=min_distance,
+        ):
+            return True
+
+    return False
+
+
+def choose_non_overlapping_gaps(
+    test_rows: int,
+    gap_config: dict[int, int],
+    random_state: int,
+    min_distance: int = 0,
+) -> list[tuple[int, int]]:
+    """
+    Выбирает искусственные пропуски так, чтобы они не пересекались.
+
+    Возвращает список:
+        [(gap_start_index, gap_length), ...]
+
+    Логика:
+    1. Сначала размещаем самые длинные пропуски.
+       Так меньше риск, что для них потом не останется места.
+    2. Для каждого пропуска случайно ищем старт.
+    3. Если случайный подбор не смог найти место, пробуем fallback через сетку.
+    4. В конце сортируем пропуски по стартовому индексу.
+    """
+    rng = np.random.default_rng(random_state)
+
+    selected_intervals: list[tuple[int, int]] = []
+    selected_gaps: list[tuple[int, int]] = []
+
+    sorted_gap_items = sorted(
+        gap_config.items(),
+        key=lambda item: item[0],
+        reverse=True,
+    )
+
+    for gap_length, gaps_count in sorted_gap_items:
+        if gaps_count <= 0:
+            continue
+
+        min_start = 1
+        max_start = test_rows - gap_length - 1
+
+        if max_start <= min_start:
+            print(
+                f"WARNING: cannot create gap_length={gap_length}; "
+                f"test_rows={test_rows} is too small."
+            )
+            continue
+
+        created_for_length = 0
+        max_random_attempts = max(10_000, gaps_count * 2_000)
+
+        for _ in range(max_random_attempts):
+            if created_for_length >= gaps_count:
+                break
+
+            start_index = int(rng.integers(min_start, max_start + 1))
+            end_index = start_index + gap_length
+
+            if candidate_overlaps_existing_intervals(
+                candidate_start=start_index,
+                candidate_end=end_index,
+                existing_intervals=selected_intervals,
+                min_distance=min_distance,
+            ):
+                continue
+
+            selected_intervals.append((start_index, end_index))
+            selected_gaps.append((start_index, gap_length))
+            created_for_length += 1
+
+        if created_for_length < gaps_count:
+            # Fallback: если случайно не нашли достаточно мест,
+            # идём равномерной сеткой по test-отрезку.
+            grid_size = max(1_000, gaps_count * 1_000)
+            grid_starts = np.linspace(
+                min_start,
+                max_start,
+                num=grid_size,
+                dtype=int,
+            )
+
+            for start_index in grid_starts:
+                if created_for_length >= gaps_count:
+                    break
+
+                start_index = int(start_index)
+                end_index = start_index + gap_length
+
+                if candidate_overlaps_existing_intervals(
+                    candidate_start=start_index,
+                    candidate_end=end_index,
+                    existing_intervals=selected_intervals,
+                    min_distance=min_distance,
+                ):
+                    continue
+
+                selected_intervals.append((start_index, end_index))
+                selected_gaps.append((start_index, gap_length))
+                created_for_length += 1
+
+        if created_for_length < gaps_count:
+            print(
+                f"WARNING: requested {gaps_count} gaps for length {gap_length}, "
+                f"but created only {created_for_length}. "
+                "Try increasing TEST_ROWS or decreasing GAP_CONFIG."
+            )
+
+    selected_gaps = sorted(selected_gaps, key=lambda item: item[0])
+
+    return selected_gaps
 
 
 def build_test_gaps(test_rows: int) -> list[tuple[int, int]]:
-    gaps = []
-
-    for gap_length in GAP_LENGTHS:
-        for start_index in choose_gap_starts(test_rows, gap_length):
-            gaps.append((start_index, gap_length))
+    gaps = choose_non_overlapping_gaps(
+        test_rows=test_rows,
+        gap_config=GAP_CONFIG,
+        random_state=RANDOM_STATE,
+        min_distance=GAP_MIN_DISTANCE_ROWS,
+    )
 
     return gaps
+
+
+def validate_gaps_do_not_overlap(gaps: list[tuple[int, int]]) -> None:
+    """
+    Защитная проверка: если где-то ошибка в генерации пропусков,
+    сразу падаем до начала долгого evaluate.
+    """
+    intervals = sorted(
+        [(start, start + length) for start, length in gaps],
+        key=lambda item: item[0],
+    )
+
+    for index in range(1, len(intervals)):
+        previous_start, previous_end = intervals[index - 1]
+        current_start, current_end = intervals[index]
+
+        if previous_end > current_start:
+            raise RuntimeError(
+                "Artificial gaps overlap: "
+                f"previous=[{previous_start}, {previous_end}), "
+                f"current=[{current_start}, {current_end})"
+            )
 
 
 def calculate_metrics(y_true: np.ndarray, y_pred: np.ndarray) -> dict[str, float]:
@@ -299,6 +496,18 @@ def evaluate_on_artificial_gaps(
     timestamps = test_dataframe[TIME_COLUMN].astype(str).tolist()
     original_values = test_dataframe[TARGET_COLUMN].astype(float).tolist()
     gaps = build_test_gaps(test_rows=len(test_dataframe))
+
+    validate_gaps_do_not_overlap(gaps)
+
+    print("\nArtificial gaps:")
+    for gap_number, (gap_start, gap_length) in enumerate(gaps, start=1):
+        gap_end = gap_start + gap_length
+        print(
+            f"{gap_number:02d}. "
+            f"start={gap_start}, "
+            f"end={gap_end - 1}, "
+            f"length={gap_length}"
+        )
 
     rows = []
 
@@ -373,7 +582,8 @@ def log_params_to_mlflow(
     mlflow.log_param("outage_start", OUTAGE_START)
     mlflow.log_param("outage_end", OUTAGE_END)
     mlflow.log_param("gap_lengths", ",".join(map(str, GAP_LENGTHS)))
-    mlflow.log_param("gaps_per_length", GAPS_PER_LENGTH)
+    mlflow.log_param("gap_min_distance_rows", GAP_MIN_DISTANCE_ROWS)
+    mlflow.log_dict(GAP_CONFIG, "metadata/gap_config.json")
 
     for key, value in MODEL_PARAMS.items():
         mlflow.log_param(key, value)
@@ -543,8 +753,18 @@ def run_scenario(scenario: Scenario) -> dict:
     print("\nDataset split:")
     print("Train rows:", len(train_dataframe))
     print("Test rows:", len(test_dataframe))
-    print("Train period:", train_dataframe[TIME_COLUMN].min(), "->", train_dataframe[TIME_COLUMN].max())
-    print("Test period:", test_dataframe[TIME_COLUMN].min(), "->", test_dataframe[TIME_COLUMN].max())
+    print(
+        "Train period:",
+        train_dataframe[TIME_COLUMN].min(),
+        "->",
+        train_dataframe[TIME_COLUMN].max(),
+    )
+    print(
+        "Test period:",
+        test_dataframe[TIME_COLUMN].min(),
+        "->",
+        test_dataframe[TIME_COLUMN].max(),
+    )
 
     train_data = dataframe_to_timeseries_input(train_dataframe)
 
@@ -601,7 +821,8 @@ def run_scenario(scenario: Scenario) -> dict:
             "test_min_time": str(test_dataframe[TIME_COLUMN].min()),
             "test_max_time": str(test_dataframe[TIME_COLUMN].max()),
             "gap_lengths": GAP_LENGTHS,
-            "gaps_per_length": GAPS_PER_LENGTH,
+            "gap_config": GAP_CONFIG,
+            "gap_min_distance_rows": GAP_MIN_DISTANCE_ROWS,
             "time_info": time_info,
         }
         save_json(metadata_path, train_info)
@@ -642,6 +863,12 @@ def main() -> None:
     print("BlendedDailySeasonalProfileImputer source:")
     print(inspect.getfile(BlendedDailySeasonalProfileImputer))
 
+    print("\nExperiment gap configuration:")
+    print(json.dumps(GAP_CONFIG, ensure_ascii=False, indent=2))
+    print("GAP_MIN_DISTANCE_ROWS:", GAP_MIN_DISTANCE_ROWS)
+    print("TEST_ROWS:", TEST_ROWS)
+    print("RAW_ROWS:", "all" if RAW_ROWS is None else RAW_ROWS)
+
     scenario_outputs = []
 
     with mlflow.start_run(run_name=MLFLOW_PARENT_RUN_NAME):
@@ -652,8 +879,10 @@ def main() -> None:
         mlflow.log_param("outage_start", OUTAGE_START)
         mlflow.log_param("outage_end", OUTAGE_END)
         mlflow.log_param("test_rows", TEST_ROWS)
+        mlflow.log_param("raw_rows", "all" if RAW_ROWS is None else RAW_ROWS)
         mlflow.log_param("gap_lengths", ",".join(map(str, GAP_LENGTHS)))
-        mlflow.log_param("gaps_per_length", GAPS_PER_LENGTH)
+        mlflow.log_param("gap_min_distance_rows", GAP_MIN_DISTANCE_ROWS)
+        mlflow.log_dict(GAP_CONFIG, "metadata/gap_config.json")
 
         for key, value in MODEL_PARAMS.items():
             mlflow.log_param(key, value)
@@ -672,6 +901,8 @@ def main() -> None:
 
         comparison_metadata = {
             "parent_run_name": MLFLOW_PARENT_RUN_NAME,
+            "gap_config": GAP_CONFIG,
+            "gap_min_distance_rows": GAP_MIN_DISTANCE_ROWS,
             "scenarios": [
                 {
                     "scenario": output["scenario"],
