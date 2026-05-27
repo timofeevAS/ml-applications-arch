@@ -34,6 +34,7 @@ def main() -> None:
             ml_client=ml_client,
             expected_step_seconds=settings.stream_expected_step_seconds,
             buffer_size=settings.stream_buffer_size,
+            context_size=settings.stream_context_size,
         )
 
         while True:
