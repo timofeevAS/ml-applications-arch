@@ -47,23 +47,45 @@ const config: Partial<Config> = {
   responsive: true,
 };
 
+function buildRecoveredLineY(readings: Reading[]): Array<number | null> {
+  return readings.map((reading, index) => {
+    if (reading.value === null) {
+      return null;
+    }
+
+    if (reading.is_recovered) {
+      return reading.value;
+    }
+
+    const previousReading = readings[index - 1];
+    const nextReading = readings[index + 1];
+    const touchesRecoveredBlock =
+      previousReading?.is_recovered === true ||
+      nextReading?.is_recovered === true;
+
+    return touchesRecoveredBlock ? reading.value : null;
+  });
+}
+
 export function ReadingsPlot({ readings }: ReadingsPlotProps) {
   const plotRef = useRef<HTMLDivElement | null>(null);
 
   const { traces, plotLayout } = useMemo(() => {
-    const recoveredReadings = readings.filter((reading) => reading.is_recovered);
     const missingReadings = readings.filter((reading) => reading.value === null);
     const validValues = readings
       .filter((reading) => reading.value !== null)
       .map((reading) => reading.value as number);
     const missingMarkerY =
       validValues.length > 0 ? Math.min(...validValues) : 0;
+    const timestamps = readings.map((reading) => reading.timestamp);
 
     return {
       traces: [
         {
-          x: readings.map((reading) => reading.timestamp),
-          y: readings.map((reading) => reading.value),
+          x: timestamps,
+          y: readings.map((reading) =>
+            reading.is_recovered ? null : reading.value
+          ),
           type: "scatter",
           mode: "lines",
           name: "значения",
@@ -75,18 +97,15 @@ export function ReadingsPlot({ readings }: ReadingsPlotProps) {
           hovertemplate: "%{x}<br>%{y}<extra></extra>",
         },
         {
-          x: recoveredReadings.map((reading) => reading.timestamp),
-          y: recoveredReadings.map((reading) => reading.value),
+          x: timestamps,
+          y: buildRecoveredLineY(readings),
           type: "scatter",
-          mode: "markers",
+          mode: "lines",
           name: "восстановлено",
-          marker: {
-            color: "rgba(110, 128, 95, 0.72)",
-            line: {
-              color: "#fffcf8",
-              width: 1,
-            },
-            size: 6,
+          connectgaps: false,
+          line: {
+            color: "#4f8f7a",
+            width: 3,
           },
           hovertemplate: "%{x}<br>%{y}<br>восстановлено<extra></extra>",
         },
