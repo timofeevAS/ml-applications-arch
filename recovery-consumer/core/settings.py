@@ -35,6 +35,11 @@ class Settings(BaseSettings):
         alias="STREAM_BUFFER_SIZE",
     )
 
+    stream_context_size: int = Field(
+    default=30,
+    alias="STREAM_CONTEXT_SIZE",
+    )
+
     stream_poll_interval_seconds: int = Field(
         default=2,
         alias="STREAM_POLL_INTERVAL_SECONDS",
