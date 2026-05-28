@@ -23,7 +23,24 @@ class RecoveryPipeline:
 
     SHORT_GAP_LIMIT = timedelta(minutes=10)
 
-    DEFAULT_MODEL_DIR = Path("artifacts/outage_model_comparison/models")
+    def find_project_root(start: Path) -> Path:
+        start = start.resolve()
+
+        for path in [start, *start.parents]:
+            if (path / "pyproject.toml").exists():
+                return path
+
+        raise FileNotFoundError("Project root not found")
+
+    PROJECT_ROOT = find_project_root(Path(__file__).parent)
+
+    DEFAULT_MODEL_DIR = (
+        PROJECT_ROOT
+        / "artifacts"
+        / "outage_model_comparison"
+        / "models"
+    )
+
 
     DEFAULT_MODEL_FILES = {
         "latest": "before_after_without_outage_blended_daily_seasonal_profile_imputer.pkl",
