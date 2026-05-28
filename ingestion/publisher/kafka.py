@@ -1,6 +1,6 @@
 import json
 from dataclasses import asdict
-from typing import Any
+from typing import Any # noqa: F401
 
 from kafka import KafkaProducer
 

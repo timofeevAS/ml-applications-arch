@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import logging
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any # noqa: F401
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -90,6 +90,31 @@ class RecoveryJobMessage(BaseModel):
     def from_json(cls, raw: bytes | str) -> "RecoveryJobMessage":
         if isinstance(raw, bytes):
             raw = raw.decode("utf-8")
+        data = json.loads(raw)
+        return cls.model_validate(data)
+
+
+class BatchRecoveryJobMessage(BaseModel):
+    job_id: int
+    sensor_id: int
+    input_file: str
+    model_name: str = "gap_aware_regressor"
+    model_version: str = "latest"
+
+    model_config = ConfigDict(frozen=True)
+
+    @field_validator("input_file")
+    @classmethod
+    def validate_input_file(cls, value: str) -> str:
+        if not value:
+            raise ValueError("input_file must not be empty.")
+        return value
+
+    @classmethod
+    def from_json(cls, raw: bytes | str) -> "BatchRecoveryJobMessage":
+        if isinstance(raw, bytes):
+            raw = raw.decode("utf-8")
+
         data = json.loads(raw)
         return cls.model_validate(data)
 

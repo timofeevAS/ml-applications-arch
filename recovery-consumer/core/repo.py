@@ -15,6 +15,71 @@ class MeasurementsRepo:
     def __init__(self, conn: Connection) -> None:
         self.conn = conn
 
+    def mark_batch_job_progress(self, job_id: int) -> None:
+        self._update_batch_job_status(
+            job_id=job_id,
+            status="progress",
+            set_started_at=True,
+        )
+
+    def mark_batch_job_done(self, job_id: int, result_file: str) -> None:
+        self._update_batch_job_status(
+            job_id=job_id,
+            status="done",
+            result_file=result_file,
+            set_finished_at=True,
+        )
+
+    def mark_batch_job_error(self, job_id: int) -> None:
+        self._update_batch_job_status(
+            job_id=job_id,
+            status="error",
+            set_finished_at=True,
+        )
+
+    def _update_batch_job_status(
+        self,
+        job_id: int,
+        status: str,
+        result_file: str | None = None,
+        set_started_at: bool = False,
+        set_finished_at: bool = False,
+    ) -> None:
+        assignments = ["status_id = batch_job_status.id"]
+        params: list[object] = []
+
+        if result_file is not None:
+            assignments.append("result_file = %s")
+            params.append(result_file)
+
+        if set_started_at:
+            assignments.append("started_at = COALESCE(started_at, now())")
+
+        if set_finished_at:
+            assignments.append("finished_at = now()")
+
+        params.extend([job_id, status])
+
+        with self.conn.transaction():
+            with self.conn.cursor() as cur:
+                cur.execute(
+                    f"""
+                    UPDATE batch_jobs
+                    SET {", ".join(assignments)}
+                    FROM batch_job_status
+                    WHERE batch_jobs.id = %s
+                      AND batch_job_status.status = %s;
+                    """,
+                    params,
+                )
+
+                # psycopg rowcount is reliable for UPDATE here; keep this explicit
+                # because a missing status row would otherwise be easy to miss.
+                if cur.rowcount == 0:
+                    raise RuntimeError(
+                        f"Failed to update batch job id={job_id} to status={status}."
+                    )
+
     def save(self, measurement: MeasurementMessage) -> None:
         logger.info(
             "Saving measurement sensor_id=%s measured_at=%s",
