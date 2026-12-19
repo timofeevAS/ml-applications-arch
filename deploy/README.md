@@ -67,8 +67,39 @@ docker compose exec -T kafka \
 docker inspect --format '{{.State.Health.Status}}' kafka
 ```
 
-### 4. TODO
+### 4. Core services
+#### 4.1 Recovery consumer
+Open several terminal and run:
+```bash
+cd recovery-consumer
+python3 -m entrypoints.main_consumer
+```
 
+#### 4.2 Stream worker
+```bash
+cd recovery-consumer
+python3 -m entrypoints.main_stream_worker
+```
+
+#### 4.3 Batch worker
+```bash
+cd recovery-consumer
+python3 -m entrypoints.main_batch_worker
+```
+
+#### 4.4 Ingestion
+```bash
+cd ingestion
+DIGITRAFFIC_SOURCES='{"20002":"../db/data.csv"}' python3 main.py
+```
+
+*Optional:* for check consistency run:
+```bash
+docker compose exec -T timescaledb psql -U user -d tsdb \
+  -c "SELECT * FROM measurements ORDER BY id DESC LIMIT 10;"
+```
+
+If something new -> that pipeline: Ingestion -> Kafka -> Consumer -> Database is correct.
 
 Then start the backend as usual. FastAPI serves the built SPA from `frontend/dist`,
 while API routes stay under `/api`.
