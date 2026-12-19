@@ -13,16 +13,16 @@ CHUNK_SIZE = 100_000
 
 
 def prepare_chunk(df: pd.DataFrame, sensor_id: int) -> list[dict]:
-    df["measured_time"] = pd.to_datetime(df["measured_time"], utc=True)
-    df["vehicle_count_last_hour"] = df["vehicle_count_last_hour"].where(pd.notnull(df["vehicle_count_last_hour"]), None)
+    timestamps = pd.to_datetime(df["measured_time"], utc=True)
+    counts = df["vehicle_count_last_hour"]
 
     return [
         {
-            "measured_at": row["measured_time"].to_pydatetime(),
-            "value": row["vehicle_count_last_hour"],
+            "measured_at": timestamp.to_pydatetime(),
+            "value": None if pd.isna(count) else float(count),
             "sensor_id": sensor_id,
         }
-        for _, row in df.iterrows()
+        for timestamp, count in zip(timestamps, counts, strict=True)
     ]
 
 

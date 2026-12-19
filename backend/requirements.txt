@@ -27,7 +27,7 @@ packaging==26.0
 pandas==3.0.3
 plotly==6.7.0
 pluggy==1.6.0
-psycopg==3.3.4
+psycopg[binary]==3.3.4
 pydantic==2.12.5
 pydantic-extra-types==2.11.1
 pydantic-settings==2.13.1
