@@ -1,7 +1,10 @@
+import argparse
+from pathlib import Path
+
 import pandas as pd
 import psycopg
 
-CSV_PATH = "data.csv"
+DEFAULT_CSV_PATH = Path(__file__).resolve().with_name("data.csv")
 
 DB_DSN = "host=localhost port=15432 dbname=tsdb user=user password=password"
 
@@ -26,7 +29,19 @@ def prepare_chunk(df: pd.DataFrame, sensor_id: int) -> list[dict]:
     ]
 
 
-def main():
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Load sensor readings into measurements_history.")
+    parser.add_argument(
+        "--csv",
+        type=Path,
+        default=DEFAULT_CSV_PATH,
+        metavar="PATH",
+        help="Input CSV path (default: data.csv next to this script).",
+    )
+    args = parser.parse_args()
+    if not args.csv.is_file():
+        parser.error(f"CSV file not found: {args.csv}")
+
     total_loaded = 0
 
     with psycopg.connect(DB_DSN) as conn:
@@ -43,7 +58,7 @@ def main():
             sensor_id = cur.fetchone()[0]
             print(f"Prepare for sensor: {sensor_id}...")
 
-            for chunk in pd.read_csv(CSV_PATH, chunksize=CHUNK_SIZE):
+            for chunk in pd.read_csv(args.csv, chunksize=CHUNK_SIZE):
                 rows = prepare_chunk(chunk, sensor_id)
 
                 cur.executemany(

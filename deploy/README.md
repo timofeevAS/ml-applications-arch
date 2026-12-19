@@ -21,11 +21,12 @@ docker compose exec -T timescaledb psql -U user -d tsdb < db/01_init_schema.sql
 docker compose exec -T timescaledb psql -U user -d tsdb < db/02_create_status.sql
 ```
 
-Fill db with mocked data.
+Load historical measurements from a local CSV. Each run creates a new sensor.
+
 ```bash
 cd db/
 pip install -r requirements.txt
-python3 fill_db.py
+python3 fill_db.py --csv data_sample.csv
 ```
 
 And wait some time until script working.
