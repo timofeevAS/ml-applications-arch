@@ -69,7 +69,7 @@ docker inspect --format '{{.State.Health.Status}}' kafka
 
 ### 4. Core services
 #### 4.1 Recovery consumer
-Open several terminal and run:
+Open several terminal for each step and run:
 ```bash
 cd recovery-consumer
 python3 -m entrypoints.main_consumer
@@ -101,5 +101,13 @@ docker compose exec -T timescaledb psql -U user -d tsdb \
 
 If something new -> that pipeline: Ingestion -> Kafka -> Consumer -> Database is correct.
 
-Then start the backend as usual. FastAPI serves the built SPA from `frontend/dist`,
-while API routes stay under `/api`.
+### 5. Backend
+Open new terminal and run to start backend:
+```bash
+cd backend
+uvicorn app.main:app --reload
+```
+
+### 6. Check it
+In 127.0.0.1:8000 you can see if success:
+![alt text](manual_run.png)
