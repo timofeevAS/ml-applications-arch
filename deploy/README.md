@@ -1,4 +1,32 @@
 # How to deploy.
+## Build Docker images
+
+Run these commands from the repository root. All images use the root build context and the same `.dockerignore`.
+
+```bash
+docker build -f backend/Dockerfile -t ml-arch/backend:local .
+docker build -f ingestion/Dockerfile -t ml-arch/ingestion:local .
+docker build -f recovery-consumer/Dockerfile -t ml-arch/recovery-consumer:local .
+docker build -f db/Dockerfile -t ml-arch/db:local .
+```
+
+| Image | Default process | Runtime inputs |
+| --- | --- | --- |
+| `backend` | FastAPI on port 8000, serving the React build | Database, Kafka and shared recovery files |
+| `ingestion` | CSV replay | Kafka and a read-only CSV mount referenced by `DIGITRAFFIC_SOURCES` |
+| `recovery-consumer` | Measurement consumer | Database and Kafka |
+| `db` | One-off historical import into an initialized database | `DB_DSN` and a mounted CSV selected with `--csv /data/data_sample.csv` |
+
+Use the same recovery image for both workers. Override its command with `python -m entrypoints.main_stream_worker` or `python -m entrypoints.main_batch_worker`. Mount trained models at `ML_MODEL_DIR` for long intervals. Share a writable volume at `/app/storage/recovery_jobs` between backend and batch worker. All images run as UID and GID 10001.
+
+The images exclude local environment files, datasets and model artifacts. Pass configuration when starting containers. The current Compose file starts only the database and Kafka.
+
+To check the frontend and API locally, start the backend and open `http://localhost:8000/` and `http://localhost:8000/api/health`. These two routes work without database or Kafka connections.
+
+```bash
+docker run --rm -p 127.0.0.1:8000:8000 ml-arch/backend:local
+```
+
 ## Manual
 ### Configuration
 
