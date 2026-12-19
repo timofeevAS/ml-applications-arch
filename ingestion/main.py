@@ -13,7 +13,10 @@ def main() -> None:
     runner = IngestionRunner(
         source=DigitrafficHistoryReplaySource(replay_start=datetime.now(), csv_paths=settings.digitraffic_sources),
         transformer=DigitrafficTransformer(),
-        publisher=KafkaPublisher(),
+        publisher=KafkaPublisher(
+            bootstrap_servers=settings.kafka_bootstrap_servers,
+            topic=settings.kafka_topic,
+        ),
         deduplicator=InMemoryDeduplicator(),
     )
 

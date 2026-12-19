@@ -1,7 +1,12 @@
 from __future__ import annotations
 
+from pathlib import Path
+
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+SERVICE_DIR = Path(__file__).resolve().parents[1]
 
 
 class Settings(BaseSettings):
@@ -36,8 +41,8 @@ class Settings(BaseSettings):
     )
 
     stream_context_size: int = Field(
-    default=30,
-    alias="STREAM_CONTEXT_SIZE",
+        default=30,
+        alias="STREAM_CONTEXT_SIZE",
     )
 
     stream_poll_interval_seconds: int = Field(
@@ -45,8 +50,14 @@ class Settings(BaseSettings):
         alias="STREAM_POLL_INTERVAL_SECONDS",
     )
 
+    model_dir: Path | None = Field(default=None, alias="ML_MODEL_DIR")
+    recovery_jobs_output_dir: Path = Field(
+        default=Path("../storage/recovery_jobs/output"),
+        alias="RECOVERY_JOBS_OUTPUT_DIR",
+    )
+
     model_config = SettingsConfigDict(
-        env_file=".env",
+        env_file=(SERVICE_DIR.parent / ".env", SERVICE_DIR / ".env"),
         env_file_encoding="utf-8",
         extra="ignore",
     )

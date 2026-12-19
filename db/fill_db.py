@@ -1,12 +1,16 @@
 import argparse
+import os
 from pathlib import Path
 
 import pandas as pd
 import psycopg
+from dotenv import load_dotenv
+
+load_dotenv(Path(__file__).resolve().parents[1] / ".env")
 
 DEFAULT_CSV_PATH = Path(__file__).resolve().with_name("data.csv")
 
-DB_DSN = "host=localhost port=15432 dbname=tsdb user=user password=password"
+DB_DSN = os.getenv("DB_DSN", "postgresql://user:password@localhost:15432/tsdb")
 
 SENSOR_SOURCE = "digitraffic"
 SENSOR_NAME = "sensor_20002"

@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import csv
 import logging
-import os
 from datetime import timedelta
 from pathlib import Path
 from typing import Any
@@ -10,14 +9,12 @@ from typing import Any
 from core.ml_client import MLInferenceClient
 from core.models import BatchRecoveryJobMessage, RecoveryJobMessage
 from core.repo import MeasurementsRepo
+from core.settings import settings
 
 logger = logging.getLogger(__name__)
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 CONSUMER_ROOT = Path(__file__).resolve().parents[1]
-RECOVERY_JOBS_OUTPUT_DIR = Path(
-    os.getenv("RECOVERY_JOBS_OUTPUT_DIR", "../storage/recovery_jobs/output")
-)
 TIMESTAMP_COLUMNS = ("measured_time", "timestamp", "measured_at")
 VALUE_COLUMNS = ("vehicle_count_last_hour", "value")
 
@@ -138,7 +135,7 @@ class BatchRecoveryWorker:
         timestamp_column: str,
         value_column: str,
     ) -> Path:
-        output_dir = self._resolve_output_dir(RECOVERY_JOBS_OUTPUT_DIR)
+        output_dir = self._resolve_output_dir(settings.recovery_jobs_output_dir)
         output_dir.mkdir(parents=True, exist_ok=True)
 
         result_file = output_dir / f"recovery_job_{job.job_id}_result.csv"

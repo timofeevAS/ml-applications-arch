@@ -6,7 +6,7 @@ from psycopg.rows import dict_row
 
 DATABASE_URL = os.getenv(
     "DATABASE_URL",
-    "postgresql://user:password@localhost:15432/tsdb",
+    os.getenv("DB_DSN", "postgresql://user:password@localhost:15432/tsdb"),
 )
 
 

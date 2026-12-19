@@ -11,8 +11,8 @@ from transformers.base import Measurment
 class KafkaPublisher(Publisher):
     def __init__(
         self,
-        bootstrap_servers: str | list[str] = "localhost:9092",
-        topic: str = "measurements",
+        bootstrap_servers: str | list[str],
+        topic: str,
     ) -> None:
         self.topic = topic
 

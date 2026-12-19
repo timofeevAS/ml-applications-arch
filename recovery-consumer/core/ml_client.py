@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Any
 
 from core.models import RecoveryJobMessage
+from core.settings import settings
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -23,7 +24,7 @@ class MLInferenceClient:
     """
 
     def __init__(self) -> None:
-        self.pipeline = RecoveryPipeline()
+        self.pipeline = RecoveryPipeline(model_dir=settings.model_dir)
 
     def recover(
         self,

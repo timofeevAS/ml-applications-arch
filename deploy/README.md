@@ -1,6 +1,22 @@
 # How to deploy.
 ## Manual
-### 1. Build fronted
+### Configuration
+
+Start each command block in the repository root. Copy the example once if you don't already have a local configuration.
+
+```bash
+cp -n .env.example .env
+```
+
+Python services read the root `.env`. Backend, ingestion and recovery also read their own service directory's `.env`. For the same key, process environment variables take precedence, followed by service settings and then root settings.
+
+- Set `DB_DSN` for the backend, recovery workers and `db/fill_db.py`. The backend also accepts `DATABASE_URL`, which takes priority over `DB_DSN`.
+- Set `DIGITRAFFIC_SOURCES` to a JSON mapping of station IDs to local CSV paths relative to `ingestion/`. For a small replay, use `{"20002":"../db/data_sample.csv"}`. CSV files are ignored by Git. The seed script selects its file separately with `--csv`.
+- Set `ML_MODEL_DIR` to the directory containing trained models for intervals longer than ten minutes.
+
+The current Compose file runs Kafka and TimescaleDB. When running Python services inside the same Docker network, override `KAFKA_BOOTSTRAP_SERVERS` with `kafka:9093` and use `timescaledb:5432` in `DB_DSN`. Mount the CSV and models and use their container paths. Mount the shared recovery directory at the same absolute path in the backend and batch worker, for example `/storage/recovery_jobs`. Use its `input` and `output` subdirectories for `RECOVERY_JOBS_INPUT_DIR` and `RECOVERY_JOBS_OUTPUT_DIR`.
+
+### 1. Build frontend
 
 Build the frontend once before starting the backend:
 
@@ -91,7 +107,7 @@ python3 -m entrypoints.main_batch_worker
 #### 4.4 Ingestion
 ```bash
 cd ingestion
-DIGITRAFFIC_SOURCES='{"20002":"../db/data.csv"}' python3 main.py
+python3 main.py
 ```
 
 *Optional:* for check consistency run:
