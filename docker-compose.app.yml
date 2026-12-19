@@ -1,0 +1,165 @@
+name: ml-arch-app
+
+x-postgres: &postgres timescale/timescaledb@sha256:753531ae62fe50d3c9c0820b495521fac46652da6b6f21de634ab081114a8f7b
+x-db: &db
+  DB_DSN: "host=timescaledb port=5432 dbname=tsdb user=user"
+  PGPASSWORD: ${APP_DB_PASSWORD:-password}
+x-kafka: &kafka
+  KAFKA_BOOTSTRAP_SERVERS: kafka:9093
+  KAFKA_TOPIC: ${KAFKA_TOPIC:-measurements}
+  RECOVERY_KAFKA_TOPIC: ${RECOVERY_KAFKA_TOPIC:-recovery-jobs}
+x-ready: &ready
+  db-init:
+    condition: service_completed_successfully
+  kafka:
+    condition: service_healthy
+x-recovery: &recovery
+  image: ${COMPOSE_PROJECT_NAME}-recovery:local
+  pull_policy: never
+  restart: unless-stopped
+  depends_on: *ready
+x-models: &models
+  type: bind
+  source: ${APP_MODEL_DIR:-./artifacts/outage_model_comparison/models}
+  target: /models
+  read_only: true
+
+services:
+  timescaledb:
+    image: *postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: tsdb
+      POSTGRES_USER: user
+      POSTGRES_PASSWORD: ${APP_DB_PASSWORD:-password}
+    volumes:
+      - timescale_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "user", "-d", "tsdb"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  db-init:
+    image: *postgres
+    depends_on:
+      timescaledb:
+        condition: service_healthy
+    environment: *db
+    volumes:
+      - ./db/01_init_schema.sql:/schema.sql:ro
+      - ./db/02_create_status.sql:/statuses.sql:ro
+    command: ["psql", "-h", "timescaledb", "-U", "user", "-d", "tsdb", "-v", "ON_ERROR_STOP=1", "-1", "-f", "/schema.sql", "-f", "/statuses.sql"]
+
+  db-seed:
+    profiles: [seed]
+    build:
+      context: .
+      dockerfile: db/Dockerfile
+    depends_on:
+      db-init:
+        condition: service_completed_successfully
+    environment: *db
+    volumes:
+      - ${APP_DATA_DIR:-./db}:/data:ro
+      - ./deploy/demo.csv:/demo.csv:ro
+    command: ["--csv", "/demo.csv"]
+
+  kafka:
+    image: apache/kafka@sha256:77e3df9054047a88b520d0cc46e16696d3b22022e1d580aeccd2632df6532837
+    restart: unless-stopped
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: CONTROLLER://localhost:9091,DOCKER://0.0.0.0:9093
+      KAFKA_ADVERTISED_LISTENERS: DOCKER://kafka:9093
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,DOCKER:PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9091
+      KAFKA_INTER_BROKER_LISTENER_NAME: DOCKER
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+    volumes:
+      - kafka_data:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD", "/opt/kafka/bin/kafka-topics.sh", "--bootstrap-server", "kafka:9093", "--list"]
+      interval: 10s
+      timeout: 8s
+      retries: 15
+
+  consumer:
+    <<: *recovery
+    build:
+      context: .
+      dockerfile: recovery-consumer/Dockerfile
+    environment:
+      <<: [*db, *kafka]
+      KAFKA_GROUP_ID: ${KAFKA_GROUP_ID:-recovery-consumer}
+
+  ingestion:
+    build:
+      context: .
+      dockerfile: ingestion/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      consumer:
+        condition: service_started
+    environment:
+      <<: *kafka
+      POLLING_SECONDS_TIMEOUT: ${APP_POLL_SECONDS:-1}
+      DIGITRAFFIC_SOURCES: '{"20002":"${APP_REPLAY_CSV:-/demo.csv}"}'
+    volumes:
+      - ${APP_DATA_DIR:-./db}:/data:ro
+      - ./deploy/demo.csv:/demo.csv:ro
+
+  stream-worker:
+    <<: *recovery
+    command: ["python", "-m", "entrypoints.main_stream_worker"]
+    environment:
+      <<: *db
+      ML_MODEL_DIR: /models
+      STREAM_EXPECTED_STEP_SECONDS: ${STREAM_EXPECTED_STEP_SECONDS:-1}
+      STREAM_BUFFER_SIZE: ${STREAM_BUFFER_SIZE:-500}
+      STREAM_CONTEXT_SIZE: ${STREAM_CONTEXT_SIZE:-30}
+      STREAM_POLL_INTERVAL_SECONDS: ${STREAM_POLL_INTERVAL_SECONDS:-2}
+    volumes:
+      - *models
+
+  batch-worker:
+    <<: *recovery
+    command: ["python", "-m", "entrypoints.main_batch_worker"]
+    environment:
+      <<: [*db, *kafka]
+      RECOVERY_KAFKA_GROUP_ID: ${RECOVERY_KAFKA_GROUP_ID:-recovery-workers}
+      ML_MODEL_DIR: /models
+      RECOVERY_JOBS_OUTPUT_DIR: /app/storage/recovery_jobs/output
+    volumes:
+      - *models
+      - recovery_files:/app/storage/recovery_jobs
+
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    restart: unless-stopped
+    depends_on: *ready
+    environment:
+      <<: [*db, *kafka]
+      RECOVERY_JOBS_INPUT_DIR: /app/storage/recovery_jobs/input
+    ports:
+      - "127.0.0.1:${APP_PORT:-8000}:8000"
+    volumes:
+      - recovery_files:/app/storage/recovery_jobs
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://localhost:8000/api/sensors', timeout=3).close()"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  kafka_data:
+  timescale_data:
+  recovery_files:

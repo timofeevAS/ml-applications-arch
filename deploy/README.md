@@ -1,4 +1,50 @@
-# How to deploy.
+# Deployment
+
+## Full application with Docker Compose
+
+Run from the repository root. Docker Compose creates the `ml-arch-app` project with a separate network and volumes. The manual deployment uses a different database. Only the backend publishes a host port.
+
+```bash
+docker compose -f docker-compose.app.yml up -d --build --wait
+docker compose -f docker-compose.app.yml ps -a
+curl -fsS http://127.0.0.1:8000/api/sensors
+```
+
+Open [the application](http://127.0.0.1:8000/). If port 8000 is occupied, set `APP_PORT=8001` in the root `.env` and use port 8001. No env file is required for the demo.
+
+`db-init` applies the schema and job statuses in one transaction. Exit code 0 is expected. The backend checks database access through `/api/sensors`. Allow a few seconds for the first sensor to appear.
+
+The built-in [demo.csv](demo.csv) contains 120 synthetic readings, including 12 gaps of one second each in six pairs. Ingestion reads one row per second and stops publishing at EOF. To test batch recovery, select the sensor in the UI and upload the same CSV. For a longer replay, set `APP_REPLAY_CSV=/data/data.csv` in the root `.env` and repeat the startup command.
+
+| Root .env key | Default | Purpose |
+| --- | --- | --- |
+| `APP_PORT` | `8000` | Local HTTP port |
+| `APP_DB_PASSWORD` | `password` | Local database password, set before first initialization |
+| `APP_DATA_DIR` | `./db` | Host directory mounted read-only at `/data` |
+| `APP_REPLAY_CSV` | `/demo.csv` | CSV path inside the ingestion container |
+| `APP_POLL_SECONDS` | `1` | Seconds between replayed rows |
+| `APP_MODEL_DIR` | `./artifacts/outage_model_comparison/models` | Host directory mounted read-only at `/models` for both workers |
+
+The demo uses linear interpolation. Recovery intervals over ten minutes require trained model files. The stack uses internal addresses `kafka:9093` and `timescaledb:5432` independently of the manual connection settings.
+
+### Optional historical import
+
+Each invocation creates a new sensor and imports rows into `measurements_history`. The live chart reads `measurements`. Use a file present in `APP_DATA_DIR`, or omit `--csv /data/data_sample.csv` to import the built-in demo.
+
+```bash
+docker compose -f docker-compose.app.yml run --rm --build db-seed --csv /data/data_sample.csv
+```
+
+### Inspect and stop
+
+```bash
+docker compose -f docker-compose.app.yml exec -T timescaledb psql -U user -d tsdb -c "SELECT count(*), count(*) FILTER (WHERE is_recovered) AS recovered FROM measurements;"
+docker compose -f docker-compose.app.yml logs --tail 30 consumer stream-worker batch-worker
+docker compose -f docker-compose.app.yml down
+```
+
+Stopping with `down` preserves PostgreSQL, Kafka and recovery files. Starting ingestion again replays the CSV from the beginning with a new start time.
+
 ## Build Docker images
 
 Run these commands from the repository root. All images use the root build context and the same `.dockerignore`.
@@ -19,7 +65,7 @@ docker build -f db/Dockerfile -t ml-arch/db:local .
 
 Use the same recovery image for both workers. Override its command with `python -m entrypoints.main_stream_worker` or `python -m entrypoints.main_batch_worker`. Mount trained models at `ML_MODEL_DIR` for long intervals. Share a writable volume at `/app/storage/recovery_jobs` between backend and batch worker. All images run as UID and GID 10001.
 
-The images exclude local environment files, datasets and model artifacts. Pass configuration when starting containers. The current Compose file starts only the database and Kafka.
+The images exclude local environment files, datasets and model artifacts. Pass configuration when starting containers. The manual setup uses `docker-compose.yml` for Kafka and TimescaleDB only.
 
 To check the frontend and API locally, start the backend and open `http://localhost:8000/` and `http://localhost:8000/api/health`. These two routes work without database or Kafka connections.
 
@@ -39,7 +85,7 @@ cp -n .env.example .env
 Python services read the root `.env`. Backend, ingestion and recovery also read their own service directory's `.env`. For the same key, process environment variables take precedence, followed by service settings and then root settings.
 
 - Set `DB_DSN` for the backend, recovery workers and `db/fill_db.py`. The backend also accepts `DATABASE_URL`, which takes priority over `DB_DSN`.
-- Set `DIGITRAFFIC_SOURCES` to a JSON mapping of station IDs to local CSV paths relative to `ingestion/`. For a small replay, use `{"20002":"../db/data_sample.csv"}`. CSV files are ignored by Git. The seed script selects its file separately with `--csv`.
+- Set `DIGITRAFFIC_SOURCES` to a JSON mapping of station IDs to local CSV paths relative to `ingestion/`. For a small replay, use `{"20002":"../db/data_sample.csv"}`. CSV files in `db/` are ignored by Git. The seed script selects its file separately with `--csv`.
 - Set `ML_MODEL_DIR` to the directory containing trained models for intervals longer than ten minutes.
 
 The current Compose file runs Kafka and TimescaleDB. When running Python services inside the same Docker network, override `KAFKA_BOOTSTRAP_SERVERS` with `kafka:9093` and use `timescaledb:5432` in `DB_DSN`. Mount the CSV and models and use their container paths. Mount the shared recovery directory at the same absolute path in the backend and batch worker, for example `/storage/recovery_jobs`. Use its `input` and `output` subdirectories for `RECOVERY_JOBS_INPUT_DIR` and `RECOVERY_JOBS_OUTPUT_DIR`.

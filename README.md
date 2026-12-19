@@ -1,6 +1,14 @@
 # ml-applications-arch
 Study repository to implement project and correct flow for application using machine learning
 
+## Run the full application
+
+```bash
+docker compose -f docker-compose.app.yml up -d --build --wait
+```
+
+Open [localhost:8000](http://localhost:8000/). See [deployment instructions](deploy/README.md) for the demo dataset, historical import and manual setup.
+
 ## Frontend through backend
 
 Build the frontend once before starting the backend:

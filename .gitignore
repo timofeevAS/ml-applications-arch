@@ -212,3 +212,8 @@ __marimo__/
 storage/
 
 artifacts/*
+!artifacts/outage_model_comparison/
+artifacts/outage_model_comparison/*
+!artifacts/outage_model_comparison/models/
+artifacts/outage_model_comparison/models/*
+!artifacts/outage_model_comparison/models/.gitkeep
