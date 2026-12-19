@@ -5,7 +5,7 @@ import logging
 import psycopg
 from pydantic import ValidationError
 
-from core.consumer import build_consumer, handle_message
+from core.consumer import build_consumer, handle_message, iter_messages
 from core.repo import MeasurementsRepo
 from core.settings import settings
 
@@ -33,7 +33,7 @@ def main() -> None:
             logger.info("Connected to TimescaleDB")
             repo = MeasurementsRepo(conn)
 
-            for message in consumer:
+            for message in iter_messages(consumer, conn):
                 logger.info(
                     "Received Kafka message topic=%s partition=%s offset=%s key=%s payload_size=%s",
                     message.topic,

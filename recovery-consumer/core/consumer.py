@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import logging
+import os
+from pathlib import Path
 
 from kafka import KafkaConsumer
 
@@ -25,6 +27,7 @@ def build_consumer() -> KafkaConsumer:
         bootstrap_servers=settings.kafka_bootstrap_servers,
         group_id=settings.kafka_group_id,
         enable_auto_commit=False,
+        consumer_timeout_ms=3000,
         auto_offset_reset="earliest",
     )
 
@@ -42,8 +45,23 @@ def build_recovery_consumer() -> KafkaConsumer:
         bootstrap_servers=settings.kafka_bootstrap_servers,
         group_id=settings.recovery_kafka_group_id,
         enable_auto_commit=False,
+        consumer_timeout_ms=3000,
         auto_offset_reset="earliest",
     )
+
+
+def iter_messages(consumer: KafkaConsumer, conn):
+    """Keep the loop observable even when the assigned topic is idle."""
+    heartbeat = os.getenv("HEARTBEAT_PATH")
+    while True:
+        message = next(consumer, None)
+        if message is not None:
+            yield message
+        elif heartbeat:
+            with conn.transaction():
+                conn.execute("SELECT 1")
+        if heartbeat and consumer.assignment():
+            Path(heartbeat).touch()
 
 
 def handle_message(repo: MeasurementsRepo, raw_value: bytes) -> None:

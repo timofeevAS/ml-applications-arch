@@ -1,5 +1,7 @@
+import os
 import time
 from datetime import datetime
+from pathlib import Path
 
 from deduplicator import InMemoryDeduplicator
 from publisher.kafka import KafkaPublisher
@@ -20,16 +22,19 @@ def main() -> None:
         deduplicator=InMemoryDeduplicator(),
     )
 
-    # Using .env variable.
+    heartbeat = os.getenv("HEARTBEAT_PATH")
     fetch_interval = settings.polling_seconds_timeout
 
+    published = False
     while True:
         start = time.time()
 
         try:
-            runner.run_once()
-            
-            print(f"[Runner] done...")
+            rows = runner.run_once()
+            published = published or bool(rows)
+            if heartbeat and published:
+                Path(heartbeat).touch()
+            print("[Runner] done...")
         except Exception as e:
             print(f"[Runner] error: {e}")
 

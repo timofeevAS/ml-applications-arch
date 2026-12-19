@@ -5,7 +5,7 @@ import logging
 import psycopg
 from pydantic import ValidationError
 
-from core.consumer import build_recovery_consumer
+from core.consumer import build_recovery_consumer, iter_messages
 from core.ml_client import MLInferenceClient
 from core.models import BatchRecoveryJobMessage
 from core.repo import MeasurementsRepo
@@ -41,7 +41,7 @@ def main() -> None:
             ml_client = MLInferenceClient()
             worker = BatchRecoveryWorker(repo=repo, ml_client=ml_client)
 
-            for message in consumer:
+            for message in iter_messages(consumer, conn):
                 logger.info(
                     "Received batch recovery job message topic=%s partition=%s offset=%s key=%s payload_size=%s",
                     message.topic,

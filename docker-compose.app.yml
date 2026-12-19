@@ -13,8 +13,29 @@ x-ready: &ready
     condition: service_completed_successfully
   kafka:
     condition: service_healthy
+x-loop: &loop
+  HEARTBEAT_PATH: /tmp/worker-heartbeat
+x-loop-check: &loop-check
+  test:
+    - CMD
+    - python
+    - -c
+    - |
+      import os, time
+      from pathlib import Path
+      path = Path(os.environ["HEARTBEAT_PATH"])
+      interval = int(os.getenv("POLLING_SECONDS_TIMEOUT", os.getenv("STREAM_POLL_INTERVAL_SECONDS", "3")))
+      deadline = int(os.getenv("HEARTBEAT_TIMEOUT", "30")) + interval
+      if not path.exists() or time.time() - path.stat().st_mtime > deadline:
+          raise SystemExit("Worker heartbeat missing or stale")
+  interval: 5s
+  timeout: 3s
+  start_period: 30s
+  retries: 3
 x-recovery: &recovery
-  image: ${COMPOSE_PROJECT_NAME}-recovery:local
+  healthcheck: *loop-check
+  tmpfs: [/tmp]
+  image: ${APP_IMAGE_PREFIX:-${COMPOSE_PROJECT_NAME}}-recovery:local
   pull_policy: never
   restart: unless-stopped
   depends_on: *ready
@@ -96,19 +117,23 @@ services:
       context: .
       dockerfile: recovery-consumer/Dockerfile
     environment:
-      <<: [*db, *kafka]
+      <<: [*db, *kafka, *loop]
       KAFKA_GROUP_ID: ${KAFKA_GROUP_ID:-recovery-consumer}
 
   ingestion:
+    image: ${APP_IMAGE_PREFIX:-${COMPOSE_PROJECT_NAME}}-ingestion:local
+    pull_policy: never
+    healthcheck: *loop-check
+    tmpfs: [/tmp]
     build:
       context: .
       dockerfile: ingestion/Dockerfile
     restart: unless-stopped
     depends_on:
       consumer:
-        condition: service_started
+        condition: service_healthy
     environment:
-      <<: *kafka
+      <<: [*kafka, *loop]
       POLLING_SECONDS_TIMEOUT: ${APP_POLL_SECONDS:-1}
       DIGITRAFFIC_SOURCES: '{"20002":"${APP_REPLAY_CSV:-/demo.csv}"}'
     volumes:
@@ -119,7 +144,7 @@ services:
     <<: *recovery
     command: ["python", "-m", "entrypoints.main_stream_worker"]
     environment:
-      <<: *db
+      <<: [*db, *loop]
       ML_MODEL_DIR: /models
       STREAM_EXPECTED_STEP_SECONDS: ${STREAM_EXPECTED_STEP_SECONDS:-1}
       STREAM_BUFFER_SIZE: ${STREAM_BUFFER_SIZE:-500}
@@ -132,7 +157,8 @@ services:
     <<: *recovery
     command: ["python", "-m", "entrypoints.main_batch_worker"]
     environment:
-      <<: [*db, *kafka]
+      <<: [*db, *kafka, *loop]
+      HEARTBEAT_TIMEOUT: ${APP_BATCH_TIMEOUT:-300}
       RECOVERY_KAFKA_GROUP_ID: ${RECOVERY_KAFKA_GROUP_ID:-recovery-workers}
       ML_MODEL_DIR: /models
       RECOVERY_JOBS_OUTPUT_DIR: /app/storage/recovery_jobs/output
@@ -141,6 +167,8 @@ services:
       - recovery_files:/app/storage/recovery_jobs
 
   backend:
+    image: ${APP_IMAGE_PREFIX:-${COMPOSE_PROJECT_NAME}}-backend:local
+    pull_policy: never
     build:
       context: .
       dockerfile: backend/Dockerfile

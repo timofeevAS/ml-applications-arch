@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import logging
+import os
 import time
+from pathlib import Path
 
 import psycopg
 
@@ -37,6 +39,7 @@ def main() -> None:
             context_size=settings.stream_context_size,
         )
 
+        heartbeat = os.getenv("HEARTBEAT_PATH")
         while True:
             logger.info("Reading recent measurements from DB")
 
@@ -53,6 +56,8 @@ def main() -> None:
                 worker.handle(measurement)
 
             conn.commit()
+            if heartbeat:
+                Path(heartbeat).touch()
 
             logger.info("Stream recovery iteration finished")
 

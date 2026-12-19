@@ -1,5 +1,31 @@
 # Deployment
 
+## Deployment with verification
+
+Run `./deploy/deploy.sh` from the repository root with Bash, Docker Compose, Python 3.10+ and curl. Allow enough memory to run a second stack during verification.
+
+1. Validate Compose configuration and build the application images.
+2. Start the same images in a temporary project with its own database, Kafka, file volume and random localhost port. Use the bundled demo at one row per second.
+3. Check the frontend HTML and wait for the API to report recovered measurements. Upload the demo as a new batch job, poll that job and check every timestamp, value and recovery flag in the downloaded result.
+4. Remove the temporary project and its volumes. A failed check prints diagnostics and stops before updating the target containers.
+5. Apply the images to the target project, wait for health checks and call its sensors API. This step does not automatically roll back an unsuccessful update.
+
+The temporary test covers short gaps with linear interpolation. It does not validate trained model files, a custom replay dataset or existing target data. The target receives no synthetic batch job. The optional historical import remains a separate command.
+
+### What Compose monitors
+
+| Service | Signal |
+| --- | --- |
+| TimescaleDB, Kafka | PostgreSQL accepts connections and the broker answers a topic listing |
+| Backend | A request to `/api/sensors` successfully reads the database |
+| Ingestion | At least one acknowledged publish, then successful replay cycles. End of file is normal. |
+| Consumer and batch worker | Kafka partition assignment and loop progress, with a database query on idle polls |
+| Stream worker | Completed database read, processing and commit, including idle cycles |
+
+Worker checks inspect a timestamp on a container-local temporary filesystem every five seconds. The freshness window is the polling interval plus 30 seconds, or plus `APP_BATCH_TIMEOUT` (default 300 seconds) for batch processing. Increase this allowance for longer jobs. A stale timestamp can indicate a blocked loop. An active loop can still process a job incorrectly, which is why the deployment runs the separate demo test.
+
+Inspect status with `docker compose -f docker-compose.app.yml ps -a`. An unhealthy status alone does not trigger the `unless-stopped` restart policy. Inspect logs before restarting the affected service.
+
 ## Full application with Docker Compose
 
 Run from the repository root. Docker Compose creates the `ml-arch-app` project with a separate network and volumes. The manual deployment uses a different database. Only the backend publishes a host port.

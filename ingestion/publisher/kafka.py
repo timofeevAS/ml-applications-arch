@@ -33,9 +33,7 @@ class KafkaPublisher(Publisher):
                 topic=self.topic,
                 key=item.sensor_id,
                 value=value,
-            )
-
-        self.producer.flush()
+            ).get(timeout=30)
 
     def close(self) -> None:
         self.producer.close()
