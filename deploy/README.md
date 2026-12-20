@@ -72,7 +72,7 @@ curl -fsS http://127.0.0.1:8000/api/sensors
 
 Open [the application](http://127.0.0.1:8000/). If port 8000 is occupied, set `APP_PORT=8001` in the root `.env` and use port 8001. No env file is required for the demo.
 
-`db-init` applies the schema and job statuses in one transaction. Exit code 0 is expected. The backend checks database access through `/api/sensors`. Allow a few seconds for the first sensor to appear.
+`db-init` applies the schema and job statuses in one transaction. Once Kafka is healthy, `kafka-init` creates any missing measurement and recovery topics before consumers join their groups. Both initialization containers should exit with code 0. The backend checks database access through `/api/sensors`. Allow a few seconds for the first sensor to appear.
 
 The built-in [demo.csv](demo.csv) contains 120 synthetic readings, including 12 gaps of one second each in six pairs. Ingestion reads one row per second and stops publishing at EOF. To test batch recovery, select the sensor in the UI and upload the same CSV.
 

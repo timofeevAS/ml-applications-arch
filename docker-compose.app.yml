@@ -11,8 +11,8 @@ x-kafka: &kafka
 x-ready: &ready
   db-init:
     condition: service_completed_successfully
-  kafka:
-    condition: service_healthy
+  kafka-init:
+    condition: service_completed_successfully
 x-loop: &loop
   HEARTBEAT_PATH: /tmp/worker-heartbeat
 x-loop-check: &loop-check
@@ -87,7 +87,7 @@ services:
     command: ["--csv", "/demo.csv"]
 
   kafka:
-    image: apache/kafka@sha256:77e3df9054047a88b520d0cc46e16696d3b22022e1d580aeccd2632df6532837
+    image: &kafka-image apache/kafka@sha256:77e3df9054047a88b520d0cc46e16696d3b22022e1d580aeccd2632df6532837
     restart: unless-stopped
     environment:
       KAFKA_NODE_ID: 1
@@ -110,6 +110,21 @@ services:
       interval: 10s
       timeout: 8s
       retries: 15
+
+  # Create topics before consumers join their groups on a fresh broker.
+  kafka-init:
+    image: *kafka-image
+    depends_on:
+      kafka:
+        condition: service_healthy
+    environment: *kafka
+    entrypoint: ["/bin/bash", "-ec"]
+    command:
+      - |
+        for topic in "$$KAFKA_TOPIC" "$$RECOVERY_KAFKA_TOPIC"; do
+          /opt/kafka/bin/kafka-topics.sh --bootstrap-server "$$KAFKA_BOOTSTRAP_SERVERS" \
+            --create --if-not-exists --topic "$$topic" --partitions 1 --replication-factor 1
+        done
 
   consumer:
     <<: *recovery
