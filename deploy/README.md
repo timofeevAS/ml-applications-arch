@@ -1,27 +1,18 @@
 # Deployment
 
-## Deployment with verification
+## Deploy
 
-Run `./deploy/deploy.sh` from the repository root with Bash, Docker Compose, Python 3.10+ and curl. Allow enough memory to run a second stack during verification.
+Run `./deploy/deploy.sh` from the repository root with Bash and Docker Compose. Compose builds and starts the application and waits up to 150 seconds for service readiness. An unsuccessful update is not automatically rolled back.
 
-| Command | Purpose |
-| --- | --- |
-| `./deploy/deploy.sh` | Build, run the isolated check and update the application if it passes |
-| `./deploy/check.sh` | Test already built images in a temporary project and remove it on exit |
+## Optional smoke test
 
-For a standalone check after code changes, first run `docker compose -f docker-compose.app.yml build backend ingestion consumer`. The workers share the consumer image. The check calls `deploy/smoke.py` against the temporary API.
+Run `./deploy/check.sh` independently with Bash, Docker Compose, Python 3.10+ and curl. It uses already built images. To test code changes before deployment, first run `docker compose -f docker-compose.app.yml build backend ingestion consumer`. The workers share the consumer image.
 
-### Deployment sequence
-
-1. Validate Compose configuration and build the application images.
-2. Start the same images in a temporary project with its own database, Kafka, file volume and random localhost port. Use the bundled demo at one row per second.
-3. Check the frontend HTML and wait for the API to report recovered measurements. Upload the demo as a new batch job, poll that job and check every timestamp, value and recovery flag in the downloaded result.
-4. Remove the temporary project and its volumes. A failed check prints diagnostics and stops before updating the target containers.
-5. Apply the images to the target project, wait for health checks and call its sensors API. This step does not automatically roll back an unsuccessful update.
+The script starts a temporary project with its own database, Kafka, file volume and random localhost port. It runs `deploy/smoke.py` against the temporary API to verify streaming and batch recovery with the bundled demo. On exit it removes the temporary project and its volumes. Allow enough memory for a second stack if the application is already running.
 
 The temporary test covers short gaps with linear interpolation. It does not validate trained model files, a custom replay dataset or existing target data. The target receives no synthetic batch job. The optional historical import remains a separate command.
 
-### What Compose monitors
+## What Compose monitors
 
 | Service | Signal |
 | --- | --- |
@@ -31,7 +22,7 @@ The temporary test covers short gaps with linear interpolation. It does not vali
 | Consumer and batch worker | Kafka partition assignment and loop progress, with a database query on idle polls |
 | Stream worker | Completed database read, processing and commit, including idle cycles |
 
-Worker checks inspect a timestamp on a container-local temporary filesystem every five seconds. The freshness window is the polling interval plus 30 seconds, or plus `APP_BATCH_TIMEOUT` (default 300 seconds) for batch processing. Increase this allowance for longer jobs. A stale timestamp can indicate a blocked loop. An active loop can still process a job incorrectly, which is why the deployment runs the separate demo test.
+Worker checks inspect a timestamp on a container-local temporary filesystem every five seconds. The freshness window is the polling interval plus 30 seconds, or plus `APP_BATCH_TIMEOUT` (default 300 seconds) for batch processing. Increase this allowance for longer jobs. A stale timestamp can indicate a blocked loop. Use the optional smoke test to check the results of processing.
 
 Inspect status with `docker compose -f docker-compose.app.yml ps -a`. An unhealthy status alone does not trigger the `unless-stopped` restart policy. Inspect logs before restarting the affected service.
 

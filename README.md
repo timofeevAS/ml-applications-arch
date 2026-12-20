@@ -3,13 +3,13 @@ Study repository to implement project and correct flow for application using mac
 
 ## Run the full application
 
-For a verified deployment, run `./deploy/deploy.sh`. It tests streaming and batch recovery in an isolated Compose project before updating the application.
-
-For a direct start with container health checks only, run the following command.
+Run from the repository root with Docker Compose.
 
 ```bash
-docker compose -f docker-compose.app.yml up -d --build --wait
+./deploy/deploy.sh
 ```
+
+To test the built images separately, run `./deploy/check.sh`.
 
 Open [localhost:8000](http://localhost:8000/). See [deployment instructions](deploy/README.md) for the demo dataset, historical import and manual setup.
 
