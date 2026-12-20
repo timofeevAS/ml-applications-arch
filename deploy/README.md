@@ -4,6 +4,26 @@
 
 GitHub Actions runs `.github/workflows/ci.yml` on pushes and pull requests. It checks `general` and `backend` with Ruff, runs Python tests, builds the three application images and calls `./deploy/check.sh` against an isolated Compose project. The ingestion tests marked `external` depend on the public Digitraffic API and are excluded from this gate. Run them separately with `python -m pytest -m external tests` from the `ingestion` directory if needed.
 
+## Jenkins on OpenStack
+
+Configure **Pipeline script from SCM** with Git, repository `https://github.com/timofeevAS/ml-applications-arch.git`, credentials `None`, branch `*/deploy` and script path `Jenkinsfile`. Use a trusted branch because the agent has Docker access to the VM.
+
+The `sensor-recovery-agent` node needs Git, Bash, curl, Python 3.12 with venv, Docker and Compose. On Ubuntu 24.04 install missing packages with `sudo apt install python3-venv curl`. Run **Build Now** first. With `DEPLOY` unchecked, the pipeline ends after the isolated smoke test. All stages use the same Docker daemon and local images named with the Git commit SHA.
+
+### One-time server setup
+
+On the VM run `docker compose ls` and verify the existing project is `ml-arch-app`. The release script uses that name to reuse the existing volumes. From the existing manual checkout, copy the server configuration and dataset outside the Jenkins workspace.
+
+```bash
+sudo install -d -o jenkins -g jenkins /opt/sensor-recovery /opt/sensor-recovery/db
+sudo install -m 600 -o jenkins -g jenkins .env /opt/sensor-recovery/.env
+sudo install -m 644 db/data_sample.csv /opt/sensor-recovery/db/data_sample.csv
+```
+
+This assumes `APP_DATA_DIR=./db` and a replay file at `/data/data_sample.csv`. Adjust paths for other datasets. Set `APP_MODEL_DIR` to the absolute host directory of trained models if needed. Keep the existing database password.
+
+Select **Build with Parameters** and enable `DEPLOY` to update the VM after tests pass. Jenkins runs `deploy/release.sh`, installs Compose, SQL and demo files and starts the tested images without rebuilding. Check status with `docker compose -f /opt/sensor-recovery/docker-compose.app.yml ps -a`. There is no automatic rollback.
+
 ## Deploy
 
 Run `./deploy/deploy.sh` from the repository root with Bash and Docker Compose. Compose builds and starts the application and waits up to 150 seconds for service readiness. An unsuccessful update is not automatically rolled back.
