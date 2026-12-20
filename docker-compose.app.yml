@@ -178,7 +178,7 @@ services:
       <<: [*db, *kafka]
       RECOVERY_JOBS_INPUT_DIR: /app/storage/recovery_jobs/input
     ports:
-      - "127.0.0.1:${APP_PORT:-8000}:8000"
+      - "${APP_HOST:-127.0.0.1}:${APP_PORT:-8000}:8000"
     volumes:
       - recovery_files:/app/storage/recovery_jobs
     healthcheck:
