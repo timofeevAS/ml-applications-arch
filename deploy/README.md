@@ -4,6 +4,15 @@
 
 Run `./deploy/deploy.sh` from the repository root with Bash, Docker Compose, Python 3.10+ and curl. Allow enough memory to run a second stack during verification.
 
+| Command | Purpose |
+| --- | --- |
+| `./deploy/deploy.sh` | Build, run the isolated check and update the application if it passes |
+| `./deploy/check.sh` | Test already built images in a temporary project and remove it on exit |
+
+For a standalone check after code changes, first run `docker compose -f docker-compose.app.yml build backend ingestion consumer`. The workers share the consumer image. The check calls `deploy/smoke.py` against the temporary API.
+
+### Deployment sequence
+
 1. Validate Compose configuration and build the application images.
 2. Start the same images in a temporary project with its own database, Kafka, file volume and random localhost port. Use the bundled demo at one row per second.
 3. Check the frontend HTML and wait for the API to report recovered measurements. Upload the demo as a new batch job, poll that job and check every timestamp, value and recovery flag in the downloaded result.
