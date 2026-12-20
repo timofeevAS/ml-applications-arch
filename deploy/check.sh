@@ -6,7 +6,8 @@ cd "$(dirname "$0")/.."
 prefix=$(docker compose -f docker-compose.app.yml config --format json |
     python3 -c 'import json, sys; print(json.load(sys.stdin)["services"]["consumer"]["image"].removesuffix("-recovery:local"))')
 export APP_IMAGE_PREFIX="$prefix"
-export APP_PORT=0 APP_REPLAY_CSV=/demo.csv APP_POLL_SECONDS=1
+export APP_HOST=127.0.0.1 APP_PORT=0 POLLING_SECONDS_TIMEOUT=1
+export DIGITRAFFIC_SOURCES='{"20002":"/demo.csv"}'
 
 test_project="ml-smoke-$(python3 -c 'import uuid; print(uuid.uuid4().hex)')"
 smoke_compose() {

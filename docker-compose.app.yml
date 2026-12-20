@@ -134,8 +134,8 @@ services:
         condition: service_healthy
     environment:
       <<: [*kafka, *loop]
-      POLLING_SECONDS_TIMEOUT: ${APP_POLL_SECONDS:-1}
-      DIGITRAFFIC_SOURCES: '{"20002":"${APP_REPLAY_CSV:-/demo.csv}"}'
+      POLLING_SECONDS_TIMEOUT: ${POLLING_SECONDS_TIMEOUT:-1}
+      DIGITRAFFIC_SOURCES: '${DIGITRAFFIC_SOURCES:-{"20002":"/demo.csv"}}'
     volumes:
       - ${APP_DATA_DIR:-./db}:/data:ro
       - ./deploy/demo.csv:/demo.csv:ro

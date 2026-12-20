@@ -44,15 +44,25 @@ Open [the application](http://127.0.0.1:8000/). If port 8000 is occupied, set `A
 
 `db-init` applies the schema and job statuses in one transaction. Exit code 0 is expected. The backend checks database access through `/api/sensors`. Allow a few seconds for the first sensor to appear.
 
-The built-in [demo.csv](demo.csv) contains 120 synthetic readings, including 12 gaps of one second each in six pairs. Ingestion reads one row per second and stops publishing at EOF. To test batch recovery, select the sensor in the UI and upload the same CSV. For a longer replay, set `APP_REPLAY_CSV=/data/data.csv` in the root `.env` and repeat the startup command.
+The built-in [demo.csv](demo.csv) contains 120 synthetic readings, including 12 gaps of one second each in six pairs. Ingestion reads one row per second and stops publishing at EOF. To test batch recovery, select the sensor in the UI and upload the same CSV.
+
+For a longer replay, copy your CSV to `db/data_sample.csv` on the host. Update the following keys in the existing root `.env` and run `./deploy/deploy.sh` again. The server's existing `.env` is ignored by Git and must be updated separately.
+
+```dotenv
+APP_DATA_DIR=./db
+DIGITRAFFIC_SOURCES='{"20002":"/data/data_sample.csv"}'
+POLLING_SECONDS_TIMEOUT=1
+```
+
+Use container paths in the JSON mapping. For multiple sensors, use e.g. `{"20002":"/data/20002.csv","23001":"/data/23001.csv"}`. The smoke test always uses the built-in demo.
 
 | Root .env key | Default | Purpose |
 | --- | --- | --- |
 | `APP_PORT` | `8000` | Local HTTP port |
 | `APP_DB_PASSWORD` | `password` | Local database password, set before first initialization |
 | `APP_DATA_DIR` | `./db` | Host directory mounted read-only at `/data` |
-| `APP_REPLAY_CSV` | `/demo.csv` | CSV path inside the ingestion container |
-| `APP_POLL_SECONDS` | `1` | Seconds between replayed rows |
+| `DIGITRAFFIC_SOURCES` | `{"20002":"/demo.csv"}` | Station IDs and CSV paths inside the ingestion container |
+| `POLLING_SECONDS_TIMEOUT` | `1` | Seconds between replayed rows |
 | `APP_MODEL_DIR` | `./artifacts/outage_model_comparison/models` | Host directory mounted read-only at `/models` for both workers |
 
 The demo uses linear interpolation. Recovery intervals over ten minutes require trained model files. The stack uses internal addresses `kafka:9093` and `timescaledb:5432` independently of the manual connection settings.
@@ -110,12 +120,13 @@ Start each command block in the repository root. Copy the example once if you do
 
 ```bash
 cp -n .env.example .env
+cp -n ingestion/.env.example ingestion/.env
 ```
 
 Python services read the root `.env`. Backend, ingestion and recovery also read their own service directory's `.env`. For the same key, process environment variables take precedence, followed by service settings and then root settings.
 
 - Set `DB_DSN` for the backend, recovery workers and `db/fill_db.py`. The backend also accepts `DATABASE_URL`, which takes priority over `DB_DSN`.
-- Set `DIGITRAFFIC_SOURCES` to a JSON mapping of station IDs to local CSV paths relative to `ingestion/`. For a small replay, use `{"20002":"../db/data_sample.csv"}`. CSV files in `db/` are ignored by Git. The seed script selects its file separately with `--csv`.
+- In `ingestion/.env`, set `DIGITRAFFIC_SOURCES` to a JSON mapping of station IDs to local CSV paths relative to `ingestion/`. For a small replay, use `{"20002":"../db/data_sample.csv"}`. CSV files in `db/` are ignored by Git. The seed script selects its file separately with `--csv`.
 - Set `ML_MODEL_DIR` to the directory containing trained models for intervals longer than ten minutes.
 
 The current Compose file runs Kafka and TimescaleDB. When running Python services inside the same Docker network, override `KAFKA_BOOTSTRAP_SERVERS` with `kafka:9093` and use `timescaledb:5432` in `DB_DSN`. Mount the CSV and models and use their container paths. Mount the shared recovery directory at the same absolute path in the backend and batch worker, for example `/storage/recovery_jobs`. Use its `input` and `output` subdirectories for `RECOVERY_JOBS_INPUT_DIR` and `RECOVERY_JOBS_OUTPUT_DIR`.
