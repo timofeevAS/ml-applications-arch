@@ -1,5 +1,9 @@
 # Deployment
 
+## CI
+
+GitHub Actions runs `.github/workflows/ci.yml` on pushes and pull requests. It checks `general` and `backend` with Ruff, runs Python tests, builds the three application images and calls `./deploy/check.sh` against an isolated Compose project. The ingestion tests marked `external` depend on the public Digitraffic API and are excluded from this gate. Run them separately with `python -m pytest -m external tests` from the `ingestion` directory if needed.
+
 ## Deploy
 
 Run `./deploy/deploy.sh` from the repository root with Bash and Docker Compose. Compose builds and starts the application and waits up to 150 seconds for service readiness. An unsuccessful update is not automatically rolled back.

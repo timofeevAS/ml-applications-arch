@@ -1,0 +1,57 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Ruff
+        run: python -m pip install ruff==0.17.8
+      - name: Lint with Ruff
+        run: python -m ruff check general backend
+
+  python-tests:
+    needs: lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            backend/requirements.txt
+            ingestion/requirements.txt
+      - name: Install test dependencies
+        run: |
+          python -m pip install -r backend/requirements.txt
+          python -m pip install -r ingestion/requirements.txt
+      - name: General tests
+        run: python -m pytest -q general/tests
+      - name: Backend tests
+        working-directory: backend
+        run: python -m pytest -q tests
+      - name: Ingestion tests
+        working-directory: ingestion
+        run: python -m pytest -q -m "not external" tests
+
+  docker-smoke:
+    needs: python-tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate Compose
+        run: docker compose -f docker-compose.app.yml config --quiet
+      - name: Build application images
+        run: docker compose -f docker-compose.app.yml build backend ingestion consumer
+      - name: Check streaming and batch recovery
+        run: ./deploy/check.sh
