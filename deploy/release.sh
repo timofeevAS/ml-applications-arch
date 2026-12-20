@@ -15,4 +15,4 @@ for file in docker-compose.app.yml db/01_init_schema.sql db/02_create_status.sql
 done
 
 cd "$target"
-docker compose -p ml-arch-app -f docker-compose.app.yml up -d --no-build --wait --wait-timeout 150
+docker compose -p ml-arch-prod -f docker-compose.app.yml up -d --no-build --wait --wait-timeout 150

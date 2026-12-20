@@ -12,17 +12,27 @@ The `sensor-recovery-agent` node needs Git, Bash, curl, Python 3.12 with venv, D
 
 ### One-time server setup
 
-On the VM run `docker compose ls` and verify the existing project is `ml-arch-app`. The release script uses that name to reuse the existing volumes. From the existing manual checkout, copy the server configuration and dataset outside the Jenkins workspace.
+Keep the manual project `ml-arch-app` on port 8000. Jenkins uses `ml-arch-prod` on port 8001 with independent named volumes. From the manual checkout on the application VM, prepare the production directory and CSV.
 
 ```bash
-sudo install -d -o jenkins -g jenkins /opt/sensor-recovery /opt/sensor-recovery/db
-sudo install -m 600 -o jenkins -g jenkins .env /opt/sensor-recovery/.env
+sudo install -d -o jenkins -g jenkins /opt/sensor-recovery/{db,models}
+sudo chown jenkins:jenkins /opt/sensor-recovery
 sudo install -m 644 db/data_sample.csv /opt/sensor-recovery/db/data_sample.csv
+sudo -u jenkins nano /opt/sensor-recovery/.env
 ```
 
-This assumes `APP_DATA_DIR=./db` and a replay file at `/data/data_sample.csv`. Adjust paths for other datasets. Set `APP_MODEL_DIR` to the absolute host directory of trained models if needed. Keep the existing database password.
+Set these keys in the production file. Generate a unique `APP_DB_PASSWORD` before first startup and retain it across updates. Restrict the file with `sudo chmod 600 /opt/sensor-recovery/.env`.
 
-Select **Build with Parameters** and enable `DEPLOY` to update the VM after tests pass. Jenkins runs `deploy/release.sh`, installs Compose, SQL and demo files and starts the tested images without rebuilding. Check status with `docker compose -f /opt/sensor-recovery/docker-compose.app.yml ps -a`. There is no automatic rollback.
+```dotenv
+APP_HOST=0.0.0.0
+APP_PORT=8001
+APP_DATA_DIR=./db
+APP_MODEL_DIR=./models
+DIGITRAFFIC_SOURCES='{"20002":"/data/data_sample.csv"}'
+POLLING_SECONDS_TIMEOUT=1
+```
+
+Select **Build with Parameters** and enable `DEPLOY` to update the VM after tests pass. Jenkins runs `deploy/release.sh`, installs Compose, SQL and demo files and starts the tested images without rebuilding. Check status with `docker compose -p ml-arch-prod -f /opt/sensor-recovery/docker-compose.app.yml ps -a`. There is no automatic rollback.
 
 ## Deploy
 
