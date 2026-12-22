@@ -108,7 +108,7 @@ services:
     healthcheck:
       test: ["CMD", "/opt/kafka/bin/kafka-topics.sh", "--bootstrap-server", "kafka:9093", "--list"]
       interval: 10s
-      timeout: 8s
+      timeout: 20s
       retries: 15
 
   # Create topics before consumers join their groups on a fresh broker.
