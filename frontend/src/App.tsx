@@ -654,7 +654,7 @@ function App() {
   return (
     <main className="page">
       <header className="page-header">
-        <h1>Панель мониторинга датчиков</h1>
+        <h1>Панель мониторинга датчиков — CI/CD Demo</h1>
       </header>
 
       <nav className="tabs">
