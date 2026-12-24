@@ -1,0 +1,212 @@
+---
+- name: Configure Sensor Recovery Infrastructure
+  hosts: sensor_recovery
+  gather_facts: false
+  become: true
+
+  vars:
+    ansible_python_interpreter: /usr/bin/python3.12
+
+    app_user: ubuntu
+    deploy_dir: /opt/sensor-recovery
+    app_port: 8001
+    jenkins_dir: /home/ubuntu/jenkins
+
+  tasks:
+
+    # ----------------------------------------
+    # 1. Проверка виртуальной машины
+    # ----------------------------------------
+
+    - name: Проверить целевой сервер
+      ansible.builtin.assert:
+        that:
+          - groups['sensor_recovery'] | length == 1
+          - ansible_host not in ['192.168.24.233', '192.168.24.177']
+          - expected_id is defined
+        fail_msg: "Обнаружена некорректная целевая машина"
+
+    - name: Дождаться доступности SSH
+      ansible.builtin.wait_for_connection:
+        timeout: 300
+
+    - name: Дождаться завершения cloud-init
+      ansible.builtin.command: cloud-init status --wait
+      changed_when: false
+
+    - name: Получить идентификатор виртуальной машины
+      ansible.builtin.command: cloud-init query instance_id
+      register: instance_id
+      changed_when: false
+
+    - name: Сверить идентификатор VM с Terraform
+      ansible.builtin.assert:
+        that:
+          - instance_id.stdout | trim == expected_id
+        fail_msg: "Идентификатор VM не совпадает с Terraform"
+        success_msg: "Виртуальная машина подтверждена"
+
+    # ----------------------------------------
+    # 2. Установка системных зависимостей
+    # ----------------------------------------
+
+    - name: Обновить apt-кэш и установить зависимости
+      ansible.builtin.apt:
+        update_cache: true
+        cache_valid_time: 3600
+        name:
+          - git
+          - curl
+          - ca-certificates
+          - python3
+          - python3-pip
+          - python3-venv
+          - openjdk-21-jre-headless
+          - openssl
+        state: present
+
+    # ----------------------------------------
+    # 3. Установка Docker и Docker Compose
+    # ----------------------------------------
+
+    - name: Установить Docker и Docker Compose
+      ansible.builtin.apt:
+        name:
+          - docker.io
+          - docker-compose-v2
+        state: present
+
+    - name: Запустить Docker и включить автозапуск
+      ansible.builtin.service:
+        name: docker
+        state: started
+        enabled: true
+
+    - name: Добавить пользователя в группу docker
+      ansible.builtin.user:
+        name: "{{ app_user }}"
+        groups: docker
+        append: true
+
+    - name: Обновить SSH-соединение
+      ansible.builtin.meta: reset_connection
+
+    # ----------------------------------------
+    # 4. Подготовка рабочего окружения
+    # ----------------------------------------
+
+    - name: Создать рабочие директории приложения
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        owner: "{{ app_user }}"
+        group: "{{ app_user }}"
+        mode: "0755"
+      loop:
+        - "{{ deploy_dir }}"
+        - "{{ deploy_dir }}/db"
+        - "{{ deploy_dir }}/models"
+
+    - name: Скопировать демонстрационный набор данных
+      ansible.builtin.copy:
+        src: "{{ playbook_dir }}/db/data_sample.csv"
+        dest: "{{ deploy_dir }}/db/data_sample.csv"
+        owner: "{{ app_user }}"
+        group: "{{ app_user }}"
+        mode: "0644"
+
+    # ----------------------------------------
+    # 5. Конфигурация приложения
+    # ----------------------------------------
+
+    - name: Создать файл переменных окружения
+      become: false
+      ansible.builtin.shell: |
+        set -eu
+        umask 077
+
+        DB_PASSWORD=$(openssl rand -hex 24)
+
+        cat > .env.tmp <<EOF
+        APP_HOST=127.0.0.1
+        APP_PORT={{ app_port }}
+        APP_DB_PASSWORD=$DB_PASSWORD
+        APP_DATA_DIR=./db
+        APP_MODEL_DIR=./models
+        DIGITRAFFIC_SOURCES='{"20002":"/data/data_sample.csv"}'
+        POLLING_SECONDS_TIMEOUT=1
+        EOF
+
+        mv .env.tmp .env
+      args:
+        chdir: "{{ deploy_dir }}"
+        creates: "{{ deploy_dir }}/.env"
+      no_log: true
+
+    - name: Настроить права доступа к .env
+      ansible.builtin.file:
+        path: "{{ deploy_dir }}/.env"
+        owner: "{{ app_user }}"
+        group: "{{ app_user }}"
+        mode: "0600"
+
+    # ----------------------------------------
+    # 6. Подготовка Jenkins Agent
+    # ----------------------------------------
+
+    - name: Создать рабочую директорию Jenkins Agent
+      ansible.builtin.file:
+        path: "{{ jenkins_dir }}"
+        state: directory
+        owner: "{{ app_user }}"
+        group: "{{ app_user }}"
+        mode: "0750"
+
+    - name: Проверить установленную Java
+      ansible.builtin.command: java -version
+      register: java_version
+      changed_when: false
+
+    # ----------------------------------------
+    # 7. Проверка готовности инфраструктуры
+    # ----------------------------------------
+
+    - name: Проверить доступность Docker для пользователя
+      become: false
+      ansible.builtin.command: docker info
+      changed_when: false
+
+    - name: Проверить версию Docker
+      become: false
+      ansible.builtin.command: docker --version
+      register: docker_version
+      changed_when: false
+
+    - name: Проверить версию Docker Compose
+      become: false
+      ansible.builtin.command: docker compose version
+      register: compose_version
+      changed_when: false
+
+    - name: Проверить версию Python
+      ansible.builtin.command: python3 --version
+      register: python_version
+      changed_when: false
+
+    - name: Проверить версию Git
+      ansible.builtin.command: git --version
+      register: git_version
+      changed_when: false
+
+    - name: Вывести результат подготовки инфраструктуры
+      ansible.builtin.debug:
+        msg:
+          - "Инфраструктура успешно подготовлена"
+          - "IP-адрес VM: {{ ansible_host }}"
+          - "Docker: {{ docker_version.stdout }}"
+          - "Compose: {{ compose_version.stdout }}"
+          - "Python: {{ python_version.stdout }}"
+          - "Git: {{ git_version.stdout }}"
+          - "Java: {{ java_version.stderr_lines[0] }}"
+          - "Application directory: {{ deploy_dir }}"
+          - "Jenkins directory: {{ jenkins_dir }}"

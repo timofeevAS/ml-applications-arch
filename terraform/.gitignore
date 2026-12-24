@@ -1,0 +1,13 @@
+# Terraform
+.terraform/
+*.tfstate*
+*.tfvars
+*.tfplan
+
+# Ansible inventory
+hosts.ini
+
+# Credentials
+.env
+*.pem
+*openrc*.sh
