@@ -1,0 +1,259 @@
+pipeline {
+    agent {
+        label 'sensor-recovery-infra'
+    }
+
+    environment {
+        TF_CLI_CONFIG_FILE = '/opt/terraform/terraform.rc'
+        TF_STATE_PATH = '/var/lib/sensor-recovery/terraform/terraform.tfstate'
+        TF_IN_AUTOMATION = 'true'
+
+        OS_AUTH_URL = 'https://cloud.crplab.ru:5000/v3'
+        OS_REGION_NAME = 'RegionOne'
+        OS_IDENTITY_API_VERSION = '3'
+        OS_INTERFACE = 'public'
+
+        ANSIBLE_KEY = '/home/jenkins/.ssh/ansible_app'
+        ANSIBLE_INVENTORY = 'terraform/hosts.ini'
+        ANSIBLE_HOST_KEY_CHECKING = 'True'
+    }
+
+    options {
+        skipDefaultCheckout(true)
+        disableConcurrentBuilds()
+        timeout(time: 45, unit: 'MINUTES')
+    }
+
+    stages {
+
+        stage('Git Checkout') {
+            steps {
+                checkout scm
+                sh 'git log -1 --oneline'
+            }
+        }
+
+        stage('Check Environment') {
+            steps {
+                sh '''
+                    set -eu
+
+                    hostname
+                    whoami
+
+                    terraform version
+                    ansible-playbook --version
+                    git --version
+
+                    test -r "$TF_CLI_CONFIG_FILE"
+                    test -s "$TF_STATE_PATH"
+                    test -r "$ANSIBLE_KEY"
+                    test -f ansible.yaml
+                    test -f db/data_sample.csv
+
+                    df -h /
+                '''
+            }
+        }
+
+        stage('Terraform Init') {
+            steps {
+                dir('terraform') {
+                    sh '''
+                        terraform init \
+                          -backend-config="path=$TF_STATE_PATH" \
+                          -reconfigure \
+                          -lockfile=readonly \
+                          -input=false \
+                          -no-color
+                    '''
+                }
+            }
+        }
+
+        stage('Terraform Validate') {
+            steps {
+                dir('terraform') {
+                    sh '''
+                        terraform fmt -check
+                        terraform validate -no-color
+                    '''
+                }
+            }
+        }
+
+        stage('Check Terraform State') {
+            steps {
+                dir('terraform') {
+                    sh '''
+                        terraform state list
+                        terraform output -no-color
+                    '''
+                }
+            }
+        }
+
+        stage('Terraform Plan') {
+            steps {
+                dir('terraform') {
+                    withCredentials([
+                        usernamePassword(
+                            credentialsId: 'openstack-app-credentials',
+                            usernameVariable: 'OS_APPLICATION_CREDENTIAL_ID',
+                            passwordVariable: 'OS_APPLICATION_CREDENTIAL_SECRET'
+                        )
+                    ]) {
+                        script {
+                            def result = sh(
+                                script: '''
+                                    terraform plan \
+                                      -input=false \
+                                      -no-color \
+                                      -detailed-exitcode \
+                                      -out=infra.tfplan
+                                ''',
+                                returnStatus: true
+                            )
+
+                            if (result == 0) {
+                                env.TF_CHANGES = 'false'
+                                echo 'Infrastructure is up to date'
+                            } else if (result == 2) {
+                                env.TF_CHANGES = 'true'
+                                echo 'Infrastructure changes detected'
+                            } else {
+                                error('Terraform plan failed')
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        stage('Approve Infrastructure Changes') {
+            when {
+                expression {
+                    env.TF_CHANGES == 'true'
+                }
+            }
+
+            steps {
+                timeout(time: 10, unit: 'MINUTES') {
+                    input(
+                        message: 'Review Terraform Plan in Console Output. Apply these changes?',
+                        ok: 'Apply'
+                    )
+                }
+            }
+        }
+
+        stage('Terraform Apply') {
+            when {
+                expression {
+                    env.TF_CHANGES == 'true'
+                }
+            }
+
+            steps {
+                dir('terraform') {
+                    withCredentials([
+                        usernamePassword(
+                            credentialsId: 'openstack-app-credentials',
+                            usernameVariable: 'OS_APPLICATION_CREDENTIAL_ID',
+                            passwordVariable: 'OS_APPLICATION_CREDENTIAL_SECRET'
+                        )
+                    ]) {
+                        sh '''
+                            terraform apply \
+                              -input=false \
+                              -no-color \
+                              infra.tfplan
+                        '''
+                    }
+                }
+            }
+        }
+
+        stage('Check Inventory') {
+            steps {
+                dir('terraform') {
+                    sh '''
+                        set -eu
+
+                        terraform output -no-color
+
+                        test -s hosts.ini
+                        cat hosts.ini
+
+                        ansible-inventory \
+                          -i hosts.ini \
+                          --graph
+                    '''
+                }
+            }
+        }
+
+        stage('Ansible Syntax Check') {
+            steps {
+                sh '''
+                    ansible-playbook \
+                      -i "$ANSIBLE_INVENTORY" \
+                      ansible.yaml \
+                      --syntax-check
+                '''
+            }
+        }
+
+        stage('Ansible Connection') {
+            steps {
+                sh '''
+                    ansible sensor_recovery \
+                      -i "$ANSIBLE_INVENTORY" \
+                      --private-key "$ANSIBLE_KEY" \
+                      -m ping
+                '''
+            }
+        }
+
+        stage('Ansible Provisioning') {
+            steps {
+                sh '''
+                    ansible-playbook \
+                      -i "$ANSIBLE_INVENTORY" \
+                      --private-key "$ANSIBLE_KEY" \
+                      ansible.yaml
+                '''
+            }
+        }
+
+        stage('Verify Infrastructure') {
+            steps {
+                sh '''
+                    ansible sensor_recovery \
+                      -i "$ANSIBLE_INVENTORY" \
+                      --private-key "$ANSIBLE_KEY" \
+                      -m shell \
+                      -a "hostname && java -version && docker --version && docker compose version && docker info >/dev/null && test -d /home/ubuntu/jenkins && test -s /opt/sensor-recovery/.env"
+                '''
+            }
+        }
+    }
+
+    post {
+        always {
+            sh 'rm -f terraform/infra.tfplan'
+        }
+
+        success {
+            echo 'Infrastructure deployed and configured successfully!'
+        }
+
+        failure {
+            echo 'Infrastructure deployment failed!'
+        }
+
+        aborted {
+            echo 'Infrastructure deployment aborted!'
+        }
+    }
+}
