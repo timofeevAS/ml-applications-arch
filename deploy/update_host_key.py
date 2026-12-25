@@ -106,6 +106,15 @@ def main():
 
     print("SSH known_hosts successfully updated")
 
+    print("\n" + "=" * 70)
+    print("JENKINS APPLICATION AGENT")
+    print("=" * 70)
+    print(f"Host: {server_ip}")
+    print(f"Server ID: {server_id}")
+    print("\nSSH Host Key for Jenkins:")
+    print(host_key)
+    print("=" * 70 + "\n")
+
 
 if __name__ == "__main__":
     main()
