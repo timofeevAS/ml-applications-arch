@@ -72,6 +72,26 @@ resource "openstack_compute_instance_v2" "app" {
   flavor_name = var.flavor_name
   key_pair    = var.key_pair
 
+  user_data = join("\n", [
+    "#cloud-config",
+    yamlencode({
+      allow_public_ssh_keys = true
+
+      ssh_authorized_keys = [
+        trimspace(var.ansible_public_key),
+        trimspace(var.jenkins_public_key)
+      ]
+
+      ssh_pwauth = false
+    })
+  ])
+
+  lifecycle {
+    ignore_changes = [
+      user_data
+    ]
+  }
+
   # Создаём загрузочный диск из образа Ubuntu
   block_device {
     uuid                  = data.openstack_images_image_v2.ubuntu.id

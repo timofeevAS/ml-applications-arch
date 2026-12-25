@@ -23,6 +23,18 @@ variable "key_pair" {
   default = "soperator-openstack"
 }
 
+variable "ansible_public_key" {
+  description = "Public SSH key for Ansible"
+  type        = string
+  sensitive   = true
+}
+
+variable "jenkins_public_key" {
+  description = "Public SSH key for Jenkins Agent"
+  type        = string
+  sensitive   = true
+}
+
 variable "security_group" {
   type    = string
   default = "ssh-wide"
